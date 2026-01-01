@@ -1,0 +1,422 @@
+﻿<script>
+    class TD_Chart {
+        dark_theme;
+        element_id;
+        chart;
+
+        constructor(_element_id = '', _dark_theme = 'dark') {
+            this.element_id = _element_id;
+            this.dark_theme = _dark_theme;
+            this.chart = null;
+
+            const element = document.getElementById(this.element_id);
+            if (!element) return;
+
+            this.chart = echarts.getInstanceByDom(element);
+
+            if (!this.chart) {
+                this.chart = echarts.init(element, this.dark_theme);
+            }
+        }
+
+        /******************
+            Line Chart
+        *******************/
+
+        CreateLineChart(
+            title = '',
+            x_data = [],
+            x_type = 'category',
+            y_names = [],
+            y_types = [],
+            series_names = [],
+            series_data = []
+        ) {
+            
+            
+            const x_axis = this.GetXAxis(x_data, x_type);
+            const y_axis = this.GetYAxis(y_names, y_types);
+            const series = this.CreateSeries(series_names, 'line', series_data);
+            
+            const option = this.CreateOption(
+                title,
+                { data: series_names },
+                x_axis,
+                y_axis,
+                series
+            );
+
+            this.chart.setOption(option, true);
+
+            // Enable click → move index
+            this.EnableClick(index => {
+                // Example usage:
+                // kifuReader.goTo(index);
+                bubble_fn_chart_clicked(index);
+            });
+        }
+
+        CreateOption(title, legend, xAxis, yAxis, series, colors = []) {
+            return {
+                title: { text: title },
+                tooltip: { trigger: 'axis' },
+                legend,
+                xAxis,
+                yAxis,
+                series,
+                color: colors
+            };
+        }
+
+        GetYAxis(names = [], types = []) {
+            let axis = [];
+
+            for (let i = 0; i < names.length; i++) {
+                axis.push({
+                    name: names[i] ?? '',
+                    type: types[i] ?? 'value',
+                    splitLine: {
+                        show: i === 0   // ✅ only first axis draws grid lines
+                    }
+                });
+            }
+
+            return axis;
+        }
+
+        GetXAxis(data = [], type = 'category') {
+            return {
+                type,
+                data,
+                axisPointer: {
+                    show: true,
+                    type: 'line',
+                    snap: true,
+                    z: 101,
+                    lineStyle: {
+                        color: 'blue',
+                        width: 2,
+                        type: 'solid'
+                    },
+                    triggerEmphasis: true,
+                    handle: {
+                        show: true,
+                        size: 40
+                    },
+                    margin: 2,
+                    shadowBlur: 0,
+                    shadowColor: 'transparent',
+                    shadowOffsetX: 0,
+                    shadowOffsetY: 0
+                }
+            };
+        }
+
+        CreateSeriesObject(name, type, data, yAxisIndex = 0) {
+            return {
+                name,
+                type,
+                data,
+                yAxisIndex,
+                smooth: true,
+                triggerLineEvent: false
+            };
+        }
+
+        CreateSeries(names = [], type = 'line', data = []) {
+            let series = [];
+
+            for (let i = 0; i < data.length; i++) {
+                let obj = this.CreateSeriesObject(
+                    names[i] ?? '',
+                    type,
+                    data[i],
+                    0
+                );
+
+                series.push(obj);
+            }
+
+            if (series[0]) series[0].markLine = this.CreateMarkLine(0);
+
+            return series;
+        }
+
+        DrawVerticalLineAtIndex(index, chart_name = '') {
+            if (!this.chart) return;
+            
+            const option = this.chart.getOption();
+            if (!option.series?.length) return;
+            // Clear existing lines
+            option.series.forEach(s => (s.markLine = undefined));
+
+            const xAxisData = option.xAxis[0].data;
+            if (!xAxisData || index < 0 || index >= xAxisData.length) return;
+
+            const xValue = xAxisData[index];
+            option.series[0].markLine = this.CreateMarkLine(xValue);
+
+            this.chart.setOption(option, false);
+        }
+
+        CreateMarkLine(xValue) {
+            return {
+                z: 100,
+                symbol: 'none',
+                silent: true,
+                animation: false,
+                lineStyle: {
+                    color: '#ffffff',
+                    width: 2,
+                    opacity: 1,
+                    type: 'solid'
+                },
+                label: {
+                    show: true,
+                    formatter: `Move ${xValue}`,
+                    color: '#ffffff',
+                    backgroundColor: 'rgba(0,0,0,0.6)',
+                    padding: [2, 6],
+                    fontWeight: 'bold'
+                },
+                data: [
+                    {
+                        xAxis: xValue,
+                        xAxisIndex: 0
+                    }
+                ]
+            };
+        }
+
+        EnableClick(onClickIndexCallback) {
+            if (!this.chart) return;
+
+            this.chart.getZr().on('mouseup', e => {
+
+                let cursor_index = -1;
+                if (e.target) {
+                    Object.keys(e.target.__zr).forEach(key => {
+                        const value = e.target.__zr[key];
+                        if (value.axisPointerLastHighlights) {
+
+                            const first = Object.values(value.axisPointerLastHighlights)[0];
+                            cursor_index = first.dataIndex;
+
+                            if (cursor_index != undefined && cursor_index >= 0) {
+                                // Commit move
+                                this.DrawVerticalLineAtIndex(cursor_index);
+
+                                // Fire external callback (SGF, replay, etc.)
+                                if (typeof onClickIndexCallback === 'function') {
+                                    onClickIndexCallback(cursor_index + 1);
+                                }
+                            }
+                        }
+                    });
+                }
+
+                if (cursor_index != undefined && cursor_index >= 0) return;
+
+                let xName = this.chart.getOption().series[0].name;
+                const xValue = this.chart.convertFromPixel(
+                    { seriesName: this.chart.getOption().series[0].name },
+                    [e.offsetX, e.offsetY]
+                );
+                if (!xValue || isNaN(xValue[0])) return;
+
+                const index = xValue[0];
+
+
+                // Commit move
+                this.DrawVerticalLineAtIndex(index);
+
+                // Fire external callback (SGF, replay, etc.)
+                if (typeof onClickIndexCallback === 'function') {
+                    onClickIndexCallback(index + 1);
+                }
+            });
+        }
+
+        /******************** 
+            Pie Chart
+        *********************/
+
+        CreatePieChart(
+            title = '',
+            series_names = [],
+            series_data = []
+        ) {
+            const pieData = series_names.map((name, i) => ({
+                name,
+                value: series_data[i] ?? 0
+            }));
+            
+            const option = {
+                title: {
+                    text: title,
+                    left: 'center'
+                },
+                tooltip: {
+                    trigger: 'item',
+                    formatter: '{b}: {c} ({d}%)'
+                },
+                legend: {
+                    orient: 'vertical',
+                    left: 'left'
+                },
+                color: ['#444444', 'white'],
+                series: [{
+                    type: 'pie',
+                    radius: '65%',
+                    center: ['50%', '55%'],
+                    data: pieData,
+                    animation: true,
+                    emphasis: {
+                        itemStyle: {
+                            shadowBlur: 10
+                        }
+                    }
+                }]
+            };
+
+            this.chart.setOption(option, true);
+        }
+
+        /********************
+            Line Area Chart
+        *********************/
+
+        CreateLineAreaChart(
+            title = '',
+            x_data = [],
+            x_type = 'category',
+            y_names = [],
+            y_types = [],
+            series_names = [],
+            series_data = [],
+            color = ['#444444', 'white']
+        ){
+
+            const x_axis = this.GetXAxis(x_data, x_type);
+            const y_axis = this.GetYAxis(y_names, y_types);
+            const series = this.CreateSeries(series_names, 'line', series_data);
+
+            const option = this.CreateOption(
+                title,
+                { data: series_names },
+                x_axis,
+                y_axis,
+                series,
+                color
+            );
+
+            for (let i = 0; i < series.length; i++) {
+                series[i].areaStyle = {
+                    opacity: 0.6
+                };
+            }
+
+            this.chart.setOption(option, true);
+
+            // Enable click → move index
+            this.EnableClick(index => {
+                // Example usage:
+                // kifuReader.goTo(index);
+                bubble_fn_chart_clicked(index);
+            });
+        }
+
+
+        /******************** 
+            Bar Chart
+        *********************/
+       
+        CreateBarChart(
+            title = '',
+            x_data = [],
+            x_type = 'category',
+            y_names = [],
+            y_types = [],
+            series_names = [],
+            series_data = [],
+            colors
+        ) {
+
+            let xAxis = this.GetXAxis(x_data, x_type);
+            let yAxis = this.GetYAxis(y_names, y_types);
+            let series = this.CreateSeries(series_names, 'bar', series_data);
+            
+            const option = this.CreateOption(
+                title,
+                '',
+                xAxis,
+                yAxis,
+                series,
+                colors
+            );
+            
+            this.chart.setOption(option, true);
+
+            // Enable click → move index
+            this.EnableClick(index => {
+                // Example usage:
+                // kifuReader.goTo(index);
+                bubble_fn_chart_clicked(index);
+            });
+        }
+
+
+        /******************** 
+            Radar Chart
+        *********************/
+
+        CreateRadarChart(
+            title = '',
+            indicator = [],
+            series_names = [],
+            series_data = [],
+            colors
+        ) {
+            let value = [];
+            for (let i = 0; i < series_data.length; i++) {
+                value.push(series_data[i]);
+            }
+            let data = [];
+            data.push({
+                'name': '',
+                'value': value
+            });
+
+            let series = {
+                'name': '',
+                'type': 'radar',
+                'data': data
+            };
+
+            const option = {
+                title: { text: title },
+                series: series,
+                color: colors,
+                'tooltip': {
+                    trigger: 'item'
+                },
+                radar: {
+                    shape: 'polygon',
+                    indicator: indicator,
+                    splitLine: {
+                        lineStyle: {
+                            color: ['#2A2F36','#3A3F46']
+                        }
+                    },
+                    axisLine: {
+                        lineStyle: {
+                            width: 2
+                        }
+                    }
+                }
+            };
+            console.log(option);
+            this.chart.setOption(option, true);
+        }
+    }
+</script>

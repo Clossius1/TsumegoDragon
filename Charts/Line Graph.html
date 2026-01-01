@@ -1,0 +1,101 @@
+﻿<!DOCTYPE html>
+<html>
+<body>
+    <canvas id="lineGraph" width="600" height="300"></canvas>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script>
+        let chartInstance;
+
+        function drawGraph(canvasId, dataArray) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            const getBorderColor =
+                (ctx, colPositive = "black", colNegative = "white") => {
+                    return ctx.p0.parsed.y >= 0 ? colPositive : colNegative;
+                };
+
+            const genericOptions = {
+                fill: false,
+                interaction: {
+                    intersect: false,
+                    mode: 'index',
+                    axis: 'x'
+                },
+                radius: 0,
+                scales: {
+                    y: {
+                        beginAtZero: false,
+                        grid: { color: '#808a93' },
+                        ticks: { color: '#808a93' }
+                    },
+                    x: {
+                        grid: { color: '#808a93' },
+                        ticks: { color: '#808a93' }
+                    }
+                },
+                plugins: {
+                    legend: {
+                        display: false
+                    },
+                    tooltip: {
+                        enabled: true
+                    }
+                },
+                onClick: function (event, elements) {
+                    // elements is an array of chart elements at the click position
+                    const points = this.getElementsAtEventForMode(event, 'index', { intersect: false }, true);
+                    if (points.length) {
+                        const firstPoint = points[0];
+                        const datasetIndex = firstPoint.datasetIndex;
+                        const dataIndex = firstPoint.index;
+                        const value = this.data.datasets[datasetIndex].data[dataIndex];
+
+                        // Call your function
+                        handlePointClick(dataIndex, value);
+                    }
+                },
+                onHover: function (event, elements) {
+                    elements[0].element.options.backgroundColor = 'blue';
+                }
+            };
+
+            // Destroy previous chart if it exists
+            if (chartInstance) chartInstance.destroy();
+
+            chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: dataArray.map((_, i) => i + 1),
+                    datasets: [{
+                        label: '',
+                        data: dataArray,
+                        borderColor: 'red',
+                        borderWidth: 1,
+                        tension: 0.3,
+                        hoverBackgroundColor: 'blue',
+                        fill: true,
+                        pointBackgroundColor: 'black',
+                        pointBorderColor: 'black',
+                        pointRadius: 0,
+                        pointHoverRadius: 3,
+                        segment: {
+                            backgroundColor: (ctx) => {
+                                return getBorderColor(ctx);
+                            }
+                        },
+                        spanGaps: true
+                    }]
+                },
+                options: genericOptions
+            });
+        }
+
+        function handlePointClick(dataIndex, value) {
+            ReviewGoToMove(dataIndex+1);
+        }
+    
+
+    </script>
+</body>
+</html>

@@ -1,0 +1,617 @@
+﻿<div>
+
+    <div style="margin: 0; padding: 0px; border-radius: 0px" id=Arbitrary text> </div>
+
+    <script>
+
+        var goban_id = Arbitrary text;
+        var gobanContainer = document.getElementById(goban_id);
+        console.log("Board ID: " + goban_id);
+        var goban;
+        var drawnPosition;
+        var defaultSection = { top: -0.5, right: -0.5, bottom: -0.5, left: -0.5 };
+        var height = window.innerHeight - 32;
+        var width = window.innerWidth - 32;
+        let wgoIsOGSGame = false;
+        let isZoomedIn = false;
+        let wgo_review;
+        let is_review = false;
+
+        //console.log("Height: " + height);
+        //console.log("Width: " + width);
+
+
+        var showCoordinates = true;
+        var drawHandlers = GetDrawHandlers();
+
+
+        // This section will handle the creation
+        // of the Go board.
+
+        console.log("Creating Goban");
+        var element = document.getElementById(goban_id);
+        goban = CreateGoban(9, goban_id);
+
+        // What happens when the Goban is clicked.
+        goban.addEventListener("click", function (x, y) {
+            console.log(x + ":" + y);
+
+            BoardClicked(goban, x, y);
+            if (wgoIsOGSGame) {
+                let zoomedIn = ZoomIntoTheGobanMove(x, y);
+                if (zoomedIn) return;
+                GameBoardClicked(goban, x, y);
+            } else if (is_review) {
+                let zoomedIn = ZoomIntoTheGobanMove(x, y);
+                if (zoomedIn) return;
+                wgo_review.BoardClicked(x, y);
+            }
+        });
+
+        function ZoomIntoTheGobanMove(x, y) {
+
+            if (
+                !isZoomedIn &&
+                window.innerWidth <= 720 &&
+                x != -1 &&
+                goban.size === 19
+            ) {
+                // zoom in
+
+                let offSet = 1.5;
+                let mouseOffSet = 0.25;
+                let top = (y / offSet) + mouseOffSet;
+                let bottom = ((goban.size - y) / offSet) - mouseOffSet;
+                let left = (x / offSet) + mouseOffSet;
+                let right = ((goban.size - x) / offSet) - mouseOffSet;
+
+                GobanZoomIn(top, bottom, left, right);
+                isZoomedIn = true;
+                bubble_fn_isZoomedIn(1);
+                return true;
+            } else {
+                GameZoomReset();
+                return false;
+            }
+
+        }
+
+        goban.addEventListener("mousemove", board_mouse_move.bind(goban));
+        goban.addEventListener("mouseout", board_mouse_out.bind(goban));
+
+        function waitForBubbleFn(callback) {
+            if (typeof bubble_fn_doneLoading === "function") {
+                callback();
+            } else {
+                setTimeout(() => waitForBubbleFn(callback), 50);
+            }
+        }
+
+        waitForBubbleFn(() => {
+            bubble_fn_doneLoading(1);
+        });
+
+        function SetGobanTheme() {
+            if (typeof GetTheme !== 'function') {
+                // Retry in 100 milliseconds
+                setTimeout(SetGobanTheme, 100);
+                return;
+            }
+            goban.theme = GetTheme();
+            RefreshGobanSize();
+        }
+
+        function CreateGoban(size, goban_id) {
+            console.log('Create goban function.');
+            if (goban != null && goban != undefined) {
+                ClearGoban(goban);
+                SetGobanTheme();
+                goban.setSize(size);
+                return goban;
+            }
+
+            var element = document.getElementById(goban_id);
+            let gobanWidth = width;
+            if (height <= width) gobanWidth = height;
+            goban = new WGo.Board(element, {
+                section: defaultSection,
+                background: "#ffffff00",
+                shadowSize: 0,
+                stoneHandler: drawHandlers.REALISTIC,
+                size: size,
+                width: gobanWidth
+            });
+            SetGobanTheme();
+
+            // Handle window size changing.
+            if (!window.hasResizeListener) {
+                window.addEventListener('resize', () => {
+                    console.log('Window size changed:');
+                    if (window.innerHeight <= window.innerWidth) {
+                        goban.setWidth(window.innerHeight - 32);
+                    } else if (window.innerHeight > window.innerWidth) {
+                        goban.setWidth(window.innerWidth - 32);
+                    }
+                    //WindowSizeUpdate(goban);
+                });
+                window.hasResizeListener = true; // Flag to indicate listener is added
+
+            }
+
+            return goban;
+
+        }
+
+        function SetGobanWidth(width) {
+            console.log('Width Changed to: ' + width);
+            //goban.setWidth(width);
+        }
+
+        function SetWgoGobanIsGame(thisIsAGame) {
+            wgoIsOGSGame = thisIsAGame;
+        }
+
+        function RefreshGobanSize() {
+            WindowSizeUpdate(goban);
+        }
+
+        function WindowSizeUpdate(boardObj) {
+            if (window.innerHeight <= window.innerWidth) {
+                boardObj.setWidth(window.innerHeight - 32);
+            } else if (window.innerHeight > window.innerWidth) {
+                boardObj.setWidth(window.innerWidth - 32);
+            }
+        }
+
+        // Take in a 1D Goban array and display it
+        // on the Goban. 0 is empty, 1 is black,
+        // and -1 is white.
+        function DisplayPosition(position, boardId) {
+            if (boardId != goban_id) { return; }
+            console.log('display position');
+            if (goban === undefined || goban === null) {
+                console.log('ERROR: Goban is null or undefined.');
+                return;
+            }
+            ClearGoban(goban);
+            SetGobanTheme();
+
+            if (width < 101) {
+                height = GetHeight();
+                width = GetWidth();
+
+
+                if (height > width) { width = height };
+                //goban.setWidth(width);
+            }
+
+            var newPosition = Get2DPosition(position);
+            drawnPosition = newPosition;
+
+            for (var x = 0; x < newPosition.length; x++) {
+                for (var y = 0; y < newPosition[x].length; y++) {
+                    var color = newPosition[y][x];
+
+                    if (color === 1) {
+                        goban.addObject({
+                            x: x,
+                            y: y,
+                            c: WGo.B
+                        });
+                    }
+
+                    else if (color === -1) {
+                        goban.addObject({
+                            x: x,
+                            y: y,
+                            c: WGo.W
+                        });
+                    }
+                }
+            }
+
+            //ConsoleLogPosition(position);
+            var blackCount = GetColorCount(position, 1);
+            var whiteCount = GetColorCount(position, -1);
+            bubble_fn_colorCount({ output1: blackCount, output2: whiteCount });
+
+            // Add coordinates
+            var coordinates = {
+                // draw on grid layer
+                grid: {
+                    draw: function (args, goban) {
+                        var ch, t, xright, xleft, ytop, ybottom;
+
+                        this.fillStyle = GetLineColor();
+                        this.textBaseline = "middle";
+                        this.textAlign = "center";
+                        this.font = goban.stoneRadius + "px " + (goban.font || "");
+
+                        xright = goban.getX(-0.75);
+                        xleft = goban.getX(goban.size - 0.25);
+                        ytop = goban.getY(-0.75);
+                        ybottom = goban.getY(goban.size - 0.25);
+
+                        for (var i = 0; i < goban.size; i++) {
+                            ch = i + "A".charCodeAt(0);
+                            if (ch >= "I".charCodeAt(0)) ch++;
+
+                            t = goban.getY(i);
+                            this.fillText(goban.size - i, xright, t);
+                            this.fillText(goban.size - i, xleft, t);
+
+                            t = goban.getX(i);
+                            this.fillText(String.fromCharCode(ch), t, ytop);
+                            this.fillText(String.fromCharCode(ch), t, ybottom);
+                        }
+
+                        this.fillStyle = GetLineColor();
+                    }
+                }
+            }
+            goban.addCustomObject(coordinates);
+            // End Add Coordinates
+        }
+
+        // Convert a 1D Goban array to a 2D Goban array
+        function Get2DPosition(position) {
+            var size = Math.sqrt(position.length);
+            var newPosition = [];
+
+            for (var y = 0; y < size; y++) {
+                var row = [];
+                for (var x = 0; x < size; x++) {
+                    var index = (size * x) + y;
+                    row.push(position[index]);
+                }
+                newPosition.push(row);
+            }
+
+            return newPosition;
+        }
+
+        function GetSamplePosition(size) {
+            var position = [];
+            for (var x = 0; x < size; x++) {
+                for (var y = 0; y < size; y++) {
+                    var color = Math.floor(Math.random() * 3) - 1;
+                    position.push(color);
+                }
+            }
+
+            return position;
+        }
+
+        function GetGoban() { return goban; }
+
+        function ClearGoban(goban) {
+            console.log('Clear Goban');
+            if (goban === undefined || goban === null) {
+                console.log('ERROR: Goban is null or undefined.');
+                return;
+            }
+            RemoveMarks(goban);
+            goban.removeAllObjects();
+
+        }
+
+        // Get the number of black stones in a
+        // 1D position.
+        function GetColorCount(position, color) {
+            var count = 0;
+
+            for (var i = 0; i < position.length; i++) {
+                if (position[i] === color) { count++ }
+            }
+
+            return count;
+        }
+
+        function SetGobanSection(section) {
+            var newSection = defaultSection;
+            var size = goban.size + 1;
+            var half = (size / 2) - 0.5;
+
+            // Top Left
+            if (section === 1) {
+                newSection = {
+                    top: -0.5,
+                    right: half,
+                    bottom: half,
+                    left: -0.5
+                };
+            }
+
+            // Top Right
+            else if (section === 2) {
+                newSection = {
+                    top: -0.5,
+                    right: -0.5,
+                    bottom: half,
+                    left: half
+                };
+            }
+
+            // Bottom Left
+            else if (section === 3) {
+                newSection = {
+                    top: half,
+                    right: half,
+                    bottom: -0.5,
+                    left: -0.5
+                };
+            }
+
+            // Bottom Right
+            else if (section === 4) {
+                newSection = {
+                    top: half,
+                    right: -0.5,
+                    bottom: -0.5,
+                    left: half
+                };
+            }
+
+            // Center
+            else if (section === 5) {
+                var offSet = (size / 4) - 0.5;
+                newSection = {
+                    top: offSet,
+                    right: offSet,
+                    bottom: offSet,
+                    left: offSet
+                };
+            }
+
+            goban.setSection(newSection);
+        }
+
+        function GobanZoomIn(top, bottom, left, right) {
+            let newSection = {
+                top: top,
+                right: right,
+                bottom: bottom,
+                left: left
+            };
+
+            goban.setSection(newSection);
+        }
+
+        function GobanResetZoom() {
+            goban.setSection(defaultSection);
+        }
+
+        function SetLastMoveDisplay(xy) {
+            goban.addObject([
+                { x: xy.y, y: xy.x, type: "CR" }
+            ]);
+        }
+
+        function AddTextToMove(text, x, y) {
+            goban.removeObject({ x: x, y: y, type: "CR" });
+            goban.addObject([
+                { x: x, y: y, type: "LB", text: text }
+            ]);
+        }
+
+        function ConsoleLogPosition(position) {
+            var size = Math.sqrt(position.length);
+            var boardString = "";
+
+            for (var x = 0; x < size; x++) {
+                var line = "";
+                for (var y = 0; y < size; y++) {
+                    var index = (x * size) + y;
+                    var move = position[index];
+                    var stringType = "?";
+                    if (move === 1) { stringType = "B"; }
+                    else if (move === -1) { stringType = "W"; }
+                    else if (move === 0) { stringType = "*"; }
+                    line = line.concat(stringType);
+                    line = line.concat(" ");
+                }
+                boardString = boardString.concat(line);
+                boardString = boardString.concat("\n");
+            }
+
+            //console.log(boardString);
+        }
+
+        function MarkSgfStonesToRemove(stones) {
+            for (let i = 0; i < stones.length; i += 2) {
+                let x = stones[i];
+                let y = stones[i + 1];
+
+                // Example: convert SGF letters ('a' = 0, 'b' = 1, etc.)
+                let xIndex = x.charCodeAt(0) - 97; // 'a' → 0
+                let yIndex = y.charCodeAt(0) - 97;
+
+                console.log('Remove stone at ' + xIndex + '-' + yIndex);
+                let mark = {
+                    type: "MA",
+                    x: xIndex,
+                    y: yIndex,
+                };
+                goban.addObject(mark);
+            }
+        }
+
+        function GameZoomReset() {
+            // Reset the goban zoom.
+            GobanResetZoom();
+            isZoomedIn = false;
+            bubble_fn_isZoomedIn(0);
+        }
+
+        // *************************************************
+        // Below is code copied for mouse hovering behavior
+        // *************************************************
+
+        // dot drawing handler
+        WGo.Board.drawHandlers.red_dot = {
+            stone: {
+                draw: function (args, board) {
+                    var xr = board.getX(args.x),
+                        yr = board.getY(args.y),
+                        sr = board.stoneRadius;
+
+                    this.fillStyle = "red";
+                    this.beginPath();
+                    this.arc(xr - board.ls, yr - board.ls, sr / 3, 0, 2 * Math.PI, true);
+                    this.fill();
+                },
+            },
+        }
+
+        WGo.Board.drawHandlers.outlineSecond = {
+            stone: {
+                draw: function (args, board) {
+                    args.c = playerColor;
+                    if (args.alpha) this.globalAlpha = args.alpha;
+                    else this.globalAlpha = 0.3;
+                    if (args.stoneStyle) Board.drawHandlers[args.stoneStyle].stone.draw.call(this, args, board);
+                    else board.stoneHandler.stone.draw.call(this, args, board);
+                    this.globalAlpha = 1;
+                }
+            }
+        }
+
+
+        // board mousemove callback
+        var board_mouse_move = function (x, y) {
+            console.log(`mouse move: ${x}:${y}`);
+            // mouse position didn't change
+            if (_lastX == x && _lastY == y) return;
+
+            if (_last_mark) {
+                // clean everything
+                goban.removeObject(_last_mark);
+                _last_mark = null;
+                _lastX = -1;
+                _lastY = -1;
+            }
+
+            // Not your turn
+            if (!gameActive) return;
+            if (game.turn != playerColor) return;
+
+            // Check on board
+            var drawnPosition = OneToTwo(game.getPosition().schema, game.size)
+            if (x < 0 || x > game.size) return;
+            if (y < 0 || y > game.size) return;
+
+            // Check if empty position
+            if (drawnPosition[x][y] != 0) {
+                _lastX = -1;
+                _lastY = -1;
+
+                return;
+            }
+
+            // remove old dot
+            if (_last_mark) {
+                goban.removeObject(_last_mark);
+                delete _last_mark;
+            }
+
+            // Check for valid move
+            if (!game.isValid(x, y, WGo.B)) {
+                _last_mark = {
+                    type: "red_dot",
+                    x: x,
+                    y: y,
+                };
+                goban.addObject(_last_mark);
+
+                return;
+            }
+
+            // Don't remove the last move played in the game.
+
+
+            // save current position
+            _lastX = x;
+            _lastY = y;
+
+            if (x != -1 && y != -1) {
+                // paint red dot and save it
+                _last_mark = {
+                    type: "outlineSecond",
+                    x: x,
+                    y: y,
+                };
+                goban.addObject(_last_mark);
+            }
+        }
+
+        // board mouseout callback
+        var board_mouse_out = function () {
+
+            if (_last_mark) {
+                // clean everything
+                goban.removeObject(_last_mark);
+                delete _last_mark;
+                delete _lastX;
+                delete _lastY;
+            }
+        }
+
+        // ******************************
+        // ** Handle Review Logic
+        // ******************************
+
+        function SetGobanIsReview(sgf) {
+            is_review = true;
+            wgo_review = new WGo_Review(sgf, goban);
+        }
+
+        function ReviewNext() {
+            wgo_review.Next();
+        }
+
+        function ReviewPrevious() {
+            wgo_review.Previous();
+        }
+
+        function ReviewGoForwardFive() {
+            wgo_review.GoForwardFiveMoves();
+        }
+
+        function ReviewGoBackFive() {
+            wgo_review.GoBackFiveMoves();
+        }
+
+        function ReviewGoToEnd() {
+            wgo_review.GoToEnd();
+        }
+
+        function ReviewGoToStart() {
+            wgo_review.GoToStart();
+        }
+
+        function ReviewClearVariations() {
+            wgo_review.RemoveVariationBranches();
+        }
+
+        function ReviewGoToMove(index) {
+            wgo_review.GoToIndex(index);
+        }
+
+        // Format 'n-n:n-n:n-n' where n = number.
+        function ReviewPlayOutBranch(branch) {
+            wgo_review.PlayOutBranch(branch);
+        }
+
+        function ReviewSetTool(_tool) {
+            wgo_review.SetTool(_tool);
+        }
+
+        function ReviewShowBlueMove(x, y) {
+            wgo_review.ShowBlueMove(x, y);
+        }
+
+        function ReviewShowColorDot(x, y, type) {
+            wgo_review.ShowColorDot(x, y, type);
+        }
+
+    </script>

@@ -1,0 +1,111 @@
+﻿<script>
+
+    let seekingList = [];
+
+    // Get the list of active games and then
+    // subscribes to newly created challenges.
+    //
+    // You should update your challenge list when a challenge
+    // is either deleted or the game has started.
+    function SeekGraphReceived (data) {
+        //console.log("Seek Graph");
+
+        if ( Array.isArray(data)) {
+          // value is Array!
+
+            for (let i=0; i<data.length; i++) {
+            	let seekgraph = data[i];
+
+                if(!SeekingListIncludes(seekgraph)) {
+                    AddToSeekList(seekgraph);
+                }
+
+                if(seekgraph.delete === 1) {
+                	RemoveFromSeekList(seekgraph.challenge_id);
+                }
+
+                else if(seekgraph.game_started) {
+                    GameStarted(seekgraph);
+                }
+            }
+
+        } else {
+          // Not an array
+
+            if(data.delete === 1) {
+                RemoveFromSeekList(data.challenge_id);
+            }
+
+            else if(data.game_started) {
+                GameStarted(data);
+            }
+            else if(!SeekingListIncludes(data)) {
+                AddToSeekList(data);
+            }
+        }
+
+
+
+        //console.log(seekingList);
+    }
+
+    function SeekingListIncludes (challenge) {
+
+        for(let i=0;i<seekingList.length;i++) {
+            let item = seekingList[i];
+            if(item.challenge_id === challenge.challenge_id) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Add a game to the list of seeking players.
+    function AddToSeekList (challenge) {
+        //console.log('Adding Challenge');
+        console.log(challenge);
+        seekingList.push(challenge);
+        PushChallengeList();
+    }
+
+    // Remove a challenge from the list of seeking players.
+    function RemoveFromSeekList (challenge_id) {
+        var newList = [];
+
+        for(var i=0; i<seekingList.length; i++) {
+            if(seekingList[i].challenge_id === challenge_id) {
+                console.log('Remove Challenge: ' + challenge_id);
+                continue;
+            }
+            newList.push(seekingList[i]);
+        }
+
+        seekingList = newList;
+        PushChallengeList();
+    }
+
+    function RemoveGameFromSeekList(game_id) {
+        for (var i = 0; i < seekingList.length; i++) {
+            if (seekingList[i].game_id === game_id) {
+                RemoveFromSeekList(seekingList[i].challenge_id);
+                break;
+            }
+        }
+    }
+
+    function PushChallengeList () {
+
+        let challenges = [];
+        for(let i=0; i<seekingList.length; i++) {
+        	if(seekingList[i].invite_only) {continue;}
+            if(seekingList[i].rengo) {continue;}
+
+            let challenge = JSON.stringify(seekingList[i]);
+            challenges.push(challenge);
+        }
+        //console.log('challenges: ' + challenges.length);
+        bubble_fn_challenges_a(challenges);
+    }
+
+</script>

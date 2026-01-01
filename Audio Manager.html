@@ -1,0 +1,120 @@
+﻿<script>
+    console.log('audio script started');
+
+    var clickSound = new Audio();
+    var correctSound = new Audio();
+    var wrongSound = new Audio();
+    var passSound = new Audio();
+    var winSound = new Audio();
+    var loseSound = new Audio();
+    var gameStart = new Audio();
+    var audioVolume = 0.1;
+    var muteSound = false;
+
+    function SetMuteSound(mute)
+    {
+        muteSound = mute;
+    }
+
+    function SetClickSoundURL(url) {
+        clickSound.src = url;
+        clickSound.load();  // Ensure load() is called as a method
+    }
+
+    function SetCorrectSoundURL(url) {
+        correctSound.src = url;
+        correctSound.load();  // Optionally preload the audio
+        console.log('Setting correct sound.');
+    }
+
+    function SetWrongSoundURL(url) {
+        wrongSound.src = url;
+        wrongSound.load();  // Optionally preload the audio
+    }
+
+    function SetGameSounds(urlPass, urlWin, urlLose, urlGameStart) {
+        passSound.src = urlPass;
+        passSound.load();  // Optionally preload the audio
+
+        winSound.src = urlWin;
+        winSound.load();  // Optionally preload the audio
+
+        loseSound.src = urlLose;
+        loseSound.load();  // Optionally preload the audio
+
+        gameStart.src = urlGameStart;
+        gameStart.load();  // Optionally preload the audio
+    }
+
+    function PlayAudioClick() {
+        if(muteSound) return;
+        clickSound.currentTime = 0;
+        clickSound.volume = audioVolume;
+        clickSound.play().catch(function(error) {
+            console.error("Error playing click sound:", error);
+        });
+
+    }
+
+    function PlayAudioCorrect() {
+        if(muteSound) return;
+        correctSound.currentTime = 0;
+        correctSound.volume = audioVolume;
+        correctSound.play().catch(function(error) {
+            console.error("Error playing wrong sound:", error);
+        });
+    }
+
+    function PlayAudioWrong() {
+        if(muteSound) return;
+        wrongSound.currentTime = 0;
+        wrongSound.volume = audioVolume;
+        wrongSound.play().catch(function(error) {
+            console.error("Error playing wrong sound:", error);
+        });
+    }
+
+    function SetAudioVolume(volume, mobile)
+    {
+        audioVolume = 1 * volume;
+ 		if(mobile) {audioVolume = audioVolume * 0.01;}
+        if(audioVolume === 0) {audioVolume = 0.1;}
+    }
+
+    function PlayAudioPass() {
+        if(muteSound) return;
+        passSound.currentTime = 0;
+        passSound.volume = audioVolume;
+        passSound.play().catch(function(error) {
+            console.error("Error playing wrong sound:", error);
+        });
+    }
+
+    function PlayAudioWin() {
+        if(muteSound) return;
+        winSound.currentTime = 0;
+        winSound.volume = audioVolume;
+        winSound.play().catch(function(error) {
+            console.error("Error playing wrong sound:", error);
+        });
+    }
+
+    function PlayAudioLose() {
+        if(muteSound) return;
+        loseSound.currentTime = 0;
+        loseSound.volume = audioVolume;
+        loseSound.play().catch(function(error) {
+            console.error("Error playing wrong sound:", error);
+        });
+    }
+
+    function PlayAudioGameStart() {
+        if(muteSound) return;
+        gameStart.currentTime = 0;
+        gameStart.volume = audioVolume;
+        gameStart.play().catch(function(error) {
+            console.error("Error playing wrong sound:", error);
+        });
+    }
+
+</script>

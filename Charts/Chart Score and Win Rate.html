@@ -1,0 +1,113 @@
+﻿<div id="line_chart_score_win_Rate" style="width: 100%; height: 400px;"></div>
+
+<script>
+    let chart_line_score_win_rate;
+
+    /* ============================================================
+       SCORE + WIN RATE LINE CHART (dual axis, centered)
+       ============================================================ */
+    function CreateScoreWinRateLineChart(
+        title = '',
+        x_data = [],
+        x_type = [],
+        y_names = ['Score', 'Win Rate'],
+        y_types = ['value', 'value'],
+        series_names = ['Score', 'Win Rate'],
+        series_data = [], // [score[], winRateFraction[]]
+        dark_theme = 'dark'
+    ) {
+        chart_line_score_win_rate = new TD_Chart('line_chart_score_win_Rate', dark_theme);
+
+        // Multiply win rates by 100
+        const scaledWinRate = series_data[1].map(v => v * 100);
+
+        // 1️⃣ Create base chart
+        chart_line_score_win_rate.CreateLineChart(
+            title,
+            x_data,
+            x_type,
+            y_names,
+            y_types,
+            series_names,
+            [series_data[0], scaledWinRate]
+        );
+
+        // 2️⃣ Compute symmetric Y range from score
+        const scores = series_data[0];
+        let maxAbsScore = 0;
+        for (let i = 0; i < scores.length; i++) {
+            maxAbsScore = Math.max(maxAbsScore, Math.abs(scores[i]));
+        }
+
+        const option = chart_line_score_win_rate.chart.getOption();
+
+        // Left Y-axis: Score
+        option.yAxis[0].min = -maxAbsScore;
+        option.yAxis[0].max = maxAbsScore;
+
+        // Right Y-axis: Win Rate
+        const winRateMax = Math.max(...scaledWinRate);
+        const winRateMin = Math.min(...scaledWinRate);
+        const rangePadding = (winRateMax - winRateMin) * 0.1; // small margin
+        const yWinMax = Math.min(Math.max(winRateMax + rangePadding, 100), 100);
+        const yWinMin = Math.max(Math.min(winRateMin - rangePadding, 0), 0);
+
+        if (!option.yAxis[1]) {
+            option.yAxis.push({
+                type: 'value',
+                name: y_names[1],
+                min: yWinMin,
+                max: yWinMax,
+                position: 'right',
+                axisLabel: {
+                    formatter: '{value}%',
+                    color: '#ffffff'
+                },
+                axisLine: { show: true, lineStyle: { color: '#ffffff' } },
+                splitLine: { show: false }
+            });
+        } else {
+            option.yAxis[1].min = yWinMin;
+            option.yAxis[1].max = yWinMax;
+            option.yAxis[1].position = 'right';
+            option.yAxis[1].axisLabel = { formatter: '{value}%', color: '#ffffff' };
+            option.yAxis[1].axisLine = { show: true, lineStyle: { color: '#ffffff' } };
+            option.yAxis[1].splitLine = { show: false };
+        }
+
+        // Assign right axis to win rate series
+        if (option.series[1]) {
+            option.series[1].yAxisIndex = 1;
+            option.series[1].lineStyle = option.series[1].lineStyle || {};
+        }
+
+
+        chart_line_score_win_rate.chart.setOption(option, false);
+
+        // ---------- Max/Min markers for Score series only ----------
+        chart_line_score_win_rate.chart.setOption({
+            series: [{
+                // target the first series only
+                markPoint: {
+                    data: [
+                        { type: 'max', name: 'Max' },
+                        { type: 'min', name: 'Min' }
+                    ],
+                    label: { color: 'lightblue' }
+                }
+            }]
+        });
+
+    }
+
+    /* ============================================================
+       EXTERNAL MOVE LINE API
+       ============================================================ */
+    function ScoreWinRateMoveLine(index) {
+        if (!chart_line_score_win_rate) {
+            console.log('ScoreWinRateMoveLine Chart not found.');
+            return;
+        }
+        chart_line_score_win_rate.DrawVerticalLineAtIndex(index);
+    }
+</script>

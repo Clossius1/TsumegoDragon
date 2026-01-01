@@ -1,0 +1,20 @@
+﻿<div id="pie_chart_key_move_performance" style="width: 100%; height: 400px;"></div>
+
+<script>
+    let pie_chart_key_move_performance;
+    function CreateKeyMovePerformanceChart(
+        title = '',
+        series_names = [],
+        series_data = []
+    ) {
+
+        pie_chart_key_move_performance = new TD_Chart('pie_chart_key_move_performance', 'dark');
+        pie_chart_key_move_performance.CreatePieChart(
+            title,
+            series_names,
+            series_data
+        )
+
+    }
+
+</script>

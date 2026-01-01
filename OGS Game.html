@@ -1,0 +1,460 @@
+﻿<script>
+    console.log(`OGS Game Script Loaded.`);
+    class OGSG {
+
+        time_control = '';
+        game_clock;
+        game_api_data;
+        wgg_game;
+        game_id;
+        current_player_id; // The player on tsumego dragon using this script. (ID#)
+        current_user_id = -1; // The current player whose turn it is. (ID#)
+        game_goban;
+        phase;
+        not_my_game = false;
+        black_time_expire = 0;
+        white_time_expire = 0;
+        black_captures = 0;
+        white_captures = 0;
+        done_loading = false;
+
+        alphabet = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z'];
+
+        constructor(gameId) {
+            this.game_id = gameId;
+        }
+
+        // When OGS send a message with 'game' in it, do this...
+        GameMessage(type, data) {
+
+            let gameId = type.split('/')[1];
+            let type_ = type.split('/')[2];
+
+            let data_string = JSON.stringify(data);
+
+            let bubble_data = { 'output1': type_, 'output2': data_string };
+
+            if (type_ === 'conditional_moves') {
+                // Do nothing for now.
+            }
+
+            else if (type_ === 'move') {
+                console.log('Move');
+                console.log(data);
+
+                let bubbleData = {
+                    'output1': data.move_number,
+                    'output2': data.move[0],
+                    'output3': data.move[1]
+                };
+
+                bubble_fn_ogs_move_received(bubbleData);
+
+                if (data.move[0] !== -1 && data.move[1] !== -1) {
+                    PlayAudioClick();
+                }
+
+                if (this.current_player_id === this.current_user_id) {
+                    let result = this.wgg_game.PlayMove(data.move[0], data.move[1]);
+                    this.CheckCapture(result);
+
+
+                    console.log(`Received OGS Move: ${result}`);
+                    DisplayPosition(this.wgg_game.game.position.schema, goban_id);
+                    SetLastMoveDisplay({ x: this.wgg_game.last_y, y: this.wgg_game.last_x });
+
+                    if (data.move[0] === -1 && data.move[1] === -1) {
+                        bubble_fn_pass(this.wgg_game.pass);
+                        AddTextToMove('Pass', this.wgg_game.last_x, this.wgg_game.last_y);
+                    }
+
+                } else if (this.not_my_game) {
+                    let result = this.wgg_game.PlayMove(data.move[0], data.move[1]);
+                    this.CheckCapture(result);
+                    console.log(`Received OGS Move: ${result}`);
+                    DisplayPosition(this.wgg_game.game.position.schema, goban_id);
+                    SetLastMoveDisplay({ x: this.wgg_game.last_y, y: this.wgg_game.last_x });
+
+                    if (data.move[0] === -1 && data.move[1] === -1) {
+                        bubble_fn_pass(this.wgg_game.pass);
+                        AddTextToMove('Pass', this.wgg_game.last_x, this.wgg_game.last_y);
+                    }
+                }
+
+                this.game_clock.EverySecond();
+            }
+
+            else if (type_ === 'clock') {
+                console.log('clock');
+                console.log(data);
+
+                this.game_clock.OGSClockMessage(data);
+                this.current_player_id = data.current_player;
+
+                let pausing_player_id = data?.pause?.paused?.pause_control?.paused?.pausing_player_id ?? undefined;
+                // Handle pauses
+                if (pausing_player_id != undefined) {
+                    console.log('Game Paused');
+                    //bubble_fn_game_paused(pausing_player_id);
+                    ResumeGameFromPause(this.game_id);
+                }
+
+                bubble_fn_current_player(this.current_player_id);
+            }
+
+            else if (type_ === 'latency') {
+                if (data.player_id === this.current_player_id)
+                console.log(`Game-Latency: ${data.game_id}-${data.latency}`);
+                SendLatency(data.latency, this.game_id);
+                bubble_fn_latency(data.latency);
+            }
+
+            else if (type_ === 'gamedata') {
+                console.log('Phase: ' + data.phase);
+                this.phase = data.phase;
+                bubble_fn_phase(data.phase);
+
+                if (data.phase === 'finished') {
+                    console.log("OGS Finished");
+
+                    // Send the player id of the winner.
+                    bubble_fn_ogs_result(data.winner);
+                }
+            }
+
+            // Disconnected from the game
+            else if (type_ === "disconnect") {
+                //alert("Disconnected from the game.");
+            }
+
+            // Received Stones Removed Accepted Event from opponent.
+            else if (type_ === "removed_stones") {
+                this.BoardStateEvent(data);
+            }
+
+            // Received Stones Removed Accepted Event from opponent.
+            else if (type_ === "removed_stones_accepted") {
+                this.BoardStateEvent(data);
+            }
+
+            else if (type_ === "phase") {
+                console.log('Phase: ' + data);
+                this.phase = data;
+                bubble_fn_phase(data);
+            }
+        }
+
+        CheckCapture(result) {
+            if (Array.isArray(result)) {
+                let captureCount = result.length;
+
+                if (this.wgg_game.game.turn === WGo.B) this.white_captures += captureCount;
+                else this.black_captures += captureCount;
+
+                if (!this.done_loading) return;
+                bubble_fn_captures({ 'output1': this.black_captures, 'output2': this.white_captures });
+            }
+        }
+
+        PlayOGSMove(move, main_time_left) {
+            PostOgsMove(this.game_id, move, main_time_left);
+        }
+
+        // Skip the current turn.
+        PassTurn() {
+            let passNum = this.wgg_game.PassTurn();
+            PassTurnOgs(this.game_id);
+            AddTextToMove('Pass', this.wgg_game.last_x, this.wgg_game.last_y);
+            bubble_fn_pass(this.wgg_game.pass);
+        }
+
+        // Give up on the given game.
+        Resign() {
+            ResignOgsMove(this.game_id);
+        }
+
+        BoardClicked(goban, x, y) {
+            // Check it's our turn.
+            console.log(`Board Clicked OGS Game: ${this.current_player_id} ${this.current_user_id} ${this.phase}`);
+            if (this.current_player_id != this.current_user_id) return;
+            if (this.phase != 'play') return; // Optional TODO: handle stone removal phase.
+
+            // Try the move in the game.
+            let result = this.wgg_game.PlayMove(x, y);
+            this.CheckCapture(result);
+
+            DisplayPosition(this.wgg_game.game.position.schema, goban_id);
+            SetLastMoveDisplay({ x: this.wgg_game.last_y, y: this.wgg_game.last_x });
+            console.log(`Result: ${result}`);
+            if (Array.isArray(result)) {
+                // If successful convert to sgf coords
+                let sgfCoord = `${this.alphabet[x]}${this.alphabet[y]}`;
+                console.log(sgfCoord);
+                // & PlayOGSMove
+                let time_remaining = this.black_time_expire - Date.now();
+                if (this.wgg_game.game.turn === WGo.B) {
+                    time_remaining = this.white_time_expire - Date.now();
+                }
+                this.PlayMoveSimple(sgfCoord, time_remaining);
+            }
+        }
+
+        // PlayMoveSimple
+        PlayMoveSimple(move, time_remaining) {
+            PlayOgsMoveSimple(this.game_id, move, time_remaining);
+        }
+
+        // The board state in stone removal phase
+        // has updated.
+        BoardStateEvent(data) {
+
+            console.log('Board State Event.');
+            if (data === undefined) return;
+            if (data.player_id != undefined) {
+                if (data.player_id === player_id) return;
+            }
+
+            let bubble = {
+                'output1': this.game_id,
+                'output2': data.stones
+            };
+
+            console.log('Opponent accepted removed stones: ' + data.stones);
+            //bubble_fn_boardState(bubble);
+            // Accept Board State
+            MarkSgfStonesToRemove(data.stones);
+            AcceptBoardState(this.game_id, data.stones);
+        }
+
+        async GetGameAPICall(goban) {
+
+            console.log(`Local Get Game API Call`);
+            const res = await fetch(`https://online-go.com/api/v1/games/${this.game_id}`, {
+
+            });
+
+            const data = await res.json();
+            console.log('We got the Game.');
+            console.log(data);
+            this.game_api_data = data;
+
+            GetConfigAPICall();
+            this.time_control = data.time_control;
+            this.game_clock = new Game_Clock();
+            this.game_clock.SetBasicClockInformation(data.time_control, data.players.black.id, data.players.white.id, this);
+            
+            this.wgg_game = new WGG();
+            this.wgg_game.CreateGame(data.width, 'KO');
+            this.game_goban = goban;
+            CreateGoban(data.width, this.game_id);
+
+            // add event listeners
+            goban.addEventListener("mousemove", game_board_mouse_move.bind(goban, this));
+            goban.addEventListener("mouseout", game_board_mouse_out.bind(goban));
+
+            if (data.gamedata.initial_player === 'white') this.wgg_game.game.turn = -1;
+
+            this.SetStartingStones(data.gamedata.initial_state.black, 1, this.wgg_game.game);
+            this.SetStartingStones(data.gamedata.initial_state.white, -1, this.wgg_game.game);
+
+            let moves = data.gamedata.moves; // [[x, y, miliseconds]]
+            for (let i = 0; i < moves.length; i++) {
+                let result = this.wgg_game.PlayMove(moves[i][0], moves[i][1]);
+                this.CheckCapture(result);
+            }
+
+            DisplayPosition(this.wgg_game.game.position.schema, goban_id);
+            SetLastMoveDisplay({ x: this.wgg_game.last_y, y: this.wgg_game.last_x });
+            if (moves.length > 0) {
+                if (moves[moves.length - 1][0] === -1 && moves[moves.length - 1][1] === -1) {
+                    AddTextToMove('Pass', this.wgg_game.last_x, this.wgg_game.last_y);
+                }
+            }
+
+            wgoIsOGSGame = true;
+            console.log('Done loading initial goban position.');
+            this.done_loading = true;
+
+            console.log(`Initial Captures: Black: ${this.black_captures} White: ${this.white_captures}`);
+            bubble_fn_captures({ 'output1': this.black_captures, 'output2': this.white_captures });
+
+            let bubbleData = {
+                'output1': data.gamedata.moves.length,
+                'output2': 0,
+                'output3': 0
+            };
+
+            bubble_fn_ogs_move_received(bubbleData);
+
+            bubble_fn_game_ready();
+            this.game_clock.EverySecond();
+        }
+
+        SetPlayerId(userId) {
+            this.current_user_id = userId;
+            let black_player = this.game_api_data.black;
+            let white_player = this.game_api_data.white;
+
+            if (black_player !== this.current_user_id &&
+                white_player !== this.current_user_id) {
+
+                console.log(`Not users game: ${this.current_user_id}`);
+                this.not_my_game = true;
+            } else { console.log(`This is users game: ${this.current_user_id}`); }
+        }
+
+        ConvertLetterToNum(letter) {
+            for (let i = 0; i < this.alphabet.length; i++) {
+                if (this.alphabet[i] === letter) return i;
+            }
+
+            return -1;
+        }
+
+        SetStartingStones(sgfMoves, color, game) {
+            for (let i = 0; i < sgfMoves.length; i += 2) {
+                let x = this.ConvertLetterToNum(sgfMoves[i]);
+                let y = this.ConvertLetterToNum(sgfMoves[i + 1]);
+
+                game.setStone(x, y, color);
+            }
+        }
+
+        IsUsersTurn() {
+            return this.current_player_id === this.current_user_id;
+        }
+
+        GameResumed() {
+            this.wgg_game.GameResumed();
+        }
+
+        TimedOut(isBlack, black_id, white_id) {
+            if (isBlack && (this.current_player_id === black_id)) {
+                TimeUserOut(this.game_id);
+            } else if (!isBlack && (this.current_player_id === white_id)) {
+                TimeUserOut(this.game_id);
+            }
+        }
+    }
+
+
+    // *************************************************
+    // Below is code copied for mouse hovering behavior
+    // *************************************************
+
+    // dot drawing handler
+    WGo.Board.drawHandlers.red_dot = {
+        stone: {
+            draw: function (args, board) {
+                var xr = board.getX(args.x),
+                    yr = board.getY(args.y),
+                    sr = board.stoneRadius;
+
+                this.fillStyle = "red";
+                this.beginPath();
+                this.arc(xr - board.ls, yr - board.ls, sr / 3, 0, 2 * Math.PI, true);
+                this.fill();
+            },
+        },
+    }
+
+    WGo.Board.drawHandlers.outlineSecond = {
+        stone: {
+            draw: function (args, board) {
+                console.log(args);
+                args.c = args.playerColor;
+                if (args.alpha) this.globalAlpha = args.alpha;
+                else this.globalAlpha = 0.3;
+                if (args.stoneStyle) Board.drawHandlers[args.stoneStyle].stone.draw.call(this, args, board);
+                else board.stoneHandler.stone.draw.call(this, args, board);
+                this.globalAlpha = 1;
+            }
+        }
+    }
+
+    // board mousemove callback
+    var game_board_mouse_move = function (ogsGameReference, x, y) {
+
+        // set playerColor;
+        let playerColor;
+        if (ogsGameReference.current_user_id === ogsGameReference.game_api_data.black) playerColor = 1;
+        else if (ogsGameReference.current_user_id === ogsGameReference.game_api_data.white) playerColor = -1;
+        else playerColor = 0;
+
+        // mouse position didn't change
+        if (_lastX == x && _lastY == y) return;
+        if (_last_mark) {
+            // clean everything
+            goban.removeObject(_last_mark);
+            _last_mark = null;
+            _lastX = -1;
+            _lastY = -1;
+        }
+        // Not your turn
+        if (!ogsGameReference.IsUsersTurn() || ogsGameReference.phase !== 'play') {
+            _lastX = -1;
+            _lastY = -1;
+
+            return;
+        }
+        if (x < 0) return;
+        if (y < 0) return;
+        // Check if empty position
+        if (ogsGameReference.wgg_game.game.getStone(x, y) !== 0) {
+            _lastX = -1;
+            _lastY = -1;
+
+            return;
+        }
+        // remove old dot
+        if (_last_mark) {
+            goban.removeObject(_last_mark);
+            delete _last_mark;
+        }
+
+        // Check for valid move
+        if (ogsGameReference.wgg_game.game.isValid(x, y) === false) {
+            console.log('Adding Red Dot.');
+            _last_mark = {
+                type: "red_dot",
+                x: x,
+                y: y,
+            };
+            goban.addObject(_last_mark);
+
+            return;
+        }
+
+
+        // Don't remove the last move played in the game.
+
+
+        // save current position
+        _lastX = x;
+        _lastY = y;
+        console.log(6);
+        if (x != -1 && y != -1) {
+            console.log('Creating Stone Graphic');
+            _last_mark = {
+                type: "outlineSecond",
+                x: x,
+                y: y,
+                playerColor: playerColor
+            };
+            goban.addObject(_last_mark);
+        }
+    }
+
+    // board mouseout callback
+    var game_board_mouse_out = function () {
+
+        if (_last_mark) {
+            // clean everything
+            goban.removeObject(_last_mark);
+            delete _last_mark;
+            delete _lastX;
+            delete _lastY;
+        }
+    }
+
+</script>

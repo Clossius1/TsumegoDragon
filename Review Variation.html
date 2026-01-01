@@ -1,0 +1,52 @@
+﻿<script>
+
+    class TDVariation {
+
+        variation; // List of Move
+        game;
+        
+        constructor(initial_move, game) {
+            this.ResetVariation();
+            //this.CreateGameCopy(game);
+            this.PlayMove(initial_move, game);
+        }
+
+        CreateGameCopy(given_game) {
+            this.game = given_game;
+        }
+
+        ResetVariation() {
+            this.variation = [];
+        }
+
+        AddVariationMove(move) {
+            this.variation.push(move);
+        }
+
+        PlayMove(move, game) {
+            // TODO: Check if valid move.
+            this.AddVariationMove(move);
+            game.play(move.x, move.y, move.c);
+
+            for (let i = 0; i < move.marks.length; i++) {
+                let mark = move.marks[i];
+
+                if (mark.type === 'move') {
+                    game.setStone(mark.x, mark.y, mark.c);
+                } else {
+                    game.setStone(mark.x, mark.y, mark.type);
+                }
+            }
+        }
+
+        // TODO: Make this send actual variations.
+        GiveBubbleVariationInformation() {
+            let bubble_data = {
+                'output1': 0,
+                'output2': 0
+            };
+            bubble_fn_review_variation_branch(bubble_data);
+        }
+    }
+
+</script>

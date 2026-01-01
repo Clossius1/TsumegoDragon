@@ -1,0 +1,190 @@
+﻿<script>
+    /* ============================================================
+       GO GAME PERFORMANCE GRADING SCRIPT (Stricter)
+       Tracks separate grades for odd (Black) and even (White) moves
+       Input adapted to `data[moveKey]` format
+       ============================================================ */
+
+    /* ============================================================
+       Persistent grading state
+       ============================================================ */
+    const GameGradeState = {
+        moves: {},
+        oddBuckets: { opening: { sum: 0, count: 0 }, earlyMid: { sum: 0, count: 0 }, lateMid: { sum: 0, count: 0 }, endgame: { sum: 0, count: 0 } },
+        evenBuckets: { opening: { sum: 0, count: 0 }, earlyMid: { sum: 0, count: 0 }, lateMid: { sum: 0, count: 0 }, endgame: { sum: 0, count: 0 } },
+        moveLength: 0,
+        totalMovesExpected: null
+    };
+
+    /* ============================================================
+       Helper: Is move number odd
+       ============================================================ */
+    function IsOdd(moveNumber) {
+        return moveNumber % 2 === 1;
+    }
+
+    /* ============================================================
+       Phase detection
+       ============================================================ */
+    function getPhase(moveNumber, boardSize, totalMoves = null) {
+        const estimatedTotal = totalMoves || Math.round(boardSize * boardSize * 0.7);
+        const openingEnd = Math.round(boardSize * boardSize * 0.1); // First 10% of the game.
+        const endgameStart = Math.round(boardSize * boardSize * 0.27);
+        const midSpan = endgameStart - openingEnd;
+        const earlyMidEnd = Math.round(boardSize * boardSize * 0.2);
+        const lateMidEnd = Math.round(boardSize * boardSize * 0.27);
+
+        if (moveNumber <= openingEnd) return "opening";
+        if (moveNumber <= earlyMidEnd) return "earlyMid";
+        if (moveNumber <= lateMidEnd) return "lateMid";
+        return "endgame";
+    }
+
+    /* ============================================================
+       Single-move grading (stricter)
+       ============================================================ */
+    function gradeMove({
+        score_change = 0.1,
+        win_rate_change = 0.001,
+        move_number = 1,
+        boardSize = 19,
+        handicap = 0,
+        isOdd = true
+    }) {
+
+        if (!isOdd) { // Flip the numbers for player two.
+            score_change *= -1;
+            win_rate_change *= -1;
+        }
+
+        if (handicap <= 1) {
+            // Make the numbers positive
+            score_change *= -1;
+            win_rate_change *= -1;
+        }
+
+        // Set Weights
+        let SCORE_WEIGHT = 10.0;
+        let WR_WEIGHT = 1.0;
+        const phase = getPhase(move_number, boardSize);
+
+        let DECAY = 5.0; // base stricter decay
+        let phaseMultiplier = 1.0;
+
+        if (phase === "opening") {
+            phaseMultiplier = 1;
+        } else if (phase === "earlyMid") {
+            phaseMultiplier = 0.2;
+        } else if (phase === "lateMid") {
+            phaseMultiplier = 0.2;
+        } else if (phase === "endgame") {
+            phaseMultiplier = 2;
+        }
+
+        let handicapOffset = 0.2;
+        if (phase === "opening" && handicap > 1) {
+            phaseMultiplier *= (handicap * handicapOffset);
+        } else if (phase === "earlyMid" && handicap > 1) {
+            phaseMultiplier *= (handicap *  100)
+        } else if (phase === "lateMid" && handicap > 1) {
+            phaseMultiplier *= (handicap * 10);
+        } else if (phase === "endgame" && handicap > 1) {
+            phaseMultiplier *= (handicap * handicapOffset);
+        }
+
+        //handicap = Math.max(1.0, handicap);
+        //phaseMultiplier += (handicap * 10);
+        if (handicap > 1) {
+            score_change = Math.max(0.0001, score_change);
+            win_rate_change = Math.max(0.00001, win_rate_change);
+        } else {
+            score_change = Math.max(0.001, score_change);
+            win_rate_change = Math.max(0.01, win_rate_change);
+        }
+
+        
+
+        let combinedLoss = SCORE_WEIGHT * score_change + WR_WEIGHT * (win_rate_change * 100);
+        if (handicap > 1) combinedLoss = SCORE_WEIGHT * score_change;
+        const weightedLoss = combinedLoss * phaseMultiplier;
+
+        let grade = 100 - weightedLoss;
+        grade = Math.max(0, grade);
+        return Math.min(100, grade);
+    }
+
+    /* ============================================================
+       Update grades for a single move
+       ============================================================ */
+    function updateGameGrades({
+        data,
+        moveKey
+    }) {
+        const moveData = data[moveKey];
+        const i = moveData.move_number;
+        const boardSize = data['metadata'].game_state.width;
+        const handicap = data['metadata'].game_state.handicap;
+        const totalMoves = data['metadata'].scores.length;
+        const isOdd = IsOdd(i);
+
+        if (GameGradeState.moves[i]) return getCurrentGrades();
+
+        const grade = gradeMove({
+            score_change: moveData.score_change ?? 0.1,
+            win_rate_change: moveData.win_rate_change ?? 0.001,
+            moveNumber: i,
+            boardSize,
+            handicap,
+            isOdd
+        });
+
+        GameGradeState.moveLength += 1;
+        GameGradeState.moves[i] = { grade, phase: getPhase(i, boardSize, totalMoves), isOdd: isOdd };
+
+        const bucket = isOdd ? GameGradeState.oddBuckets : GameGradeState.evenBuckets;
+        const phase = GameGradeState.moves[i].phase;
+        bucket[phase].sum += grade;
+        bucket[phase].count += 1;
+
+        return getCurrentGrades();
+    }
+
+    /* ============================================================
+       Compute current grades for both players separately
+       ============================================================ */
+    function getCurrentGrades() {
+        function avgBuckets(buckets) {
+            const avg = b => (b.count ? b.sum / b.count : null);
+            const totalSum = Object.values(buckets).reduce((sum, b) => sum + (b.sum || 0), 0);
+            const totalCount = Object.values(buckets).reduce((cnt, b) => cnt + (b.count || 0), 0);
+            return {
+                opening: avg(buckets.opening),
+                earlyMidgame: avg(buckets.earlyMid),
+                lateMidgame: avg(buckets.lateMid),
+                endgame: avg(buckets.endgame),
+                overall: totalCount ? totalSum / totalCount : null
+            };
+        }
+
+        return {
+            moveLength: GameGradeState.moveLength,
+            oddGrades: avgBuckets(GameGradeState.oddBuckets),
+            evenGrades: avgBuckets(GameGradeState.evenBuckets)
+        };
+    }
+
+    /* ============================================================
+       Reset grading state for new game
+       ============================================================ */
+    function resetGameGrades() {
+        GameGradeState.moves = {};
+        ['oddBuckets', 'evenBuckets'].forEach(bucketType => {
+            for (const k in GameGradeState[bucketType]) {
+                GameGradeState[bucketType][k].sum = 0;
+                GameGradeState[bucketType][k].count = 0;
+            }
+        });
+        GameGradeState.moveLength = 0;
+        GameGradeState.totalMovesExpected = null;
+    }
+</script>

@@ -1,0 +1,960 @@
+﻿<script>
+
+    // This script is to handle the Review logic of a WGo Goban.
+
+    class WGo_Review {
+        sgf;
+        goban;
+        kifu;
+        kifuReader;
+        blackCapCount;
+        whiteCapCount;
+        moveNavigationDelay = 500; //ms
+        aiBranchAutoPlayDelay = 750;
+        lastMoveNavigation = 0; // This will update to Date.Now();
+        shiftHeld = false;
+        tool = 'turn';
+        inBranchCount = 0;
+
+        // Handle mouse drag behavior
+        isMouseDown = false;
+        dragMode = null; // "add" | "remove" | null
+        dragVisited = new Set();
+
+
+        constructor(_sgf, _goban) {
+            this.sgf = _sgf;
+            this.goban = _goban;
+            console.log(`review sgf loaded: ${this.sgf}`);
+            this.sgf = this.sgf.replace(/CoPyright\s*\[/g, "CP[");
+            this.sgf = this.sgf.replace(/Copyright\s*\[/g, "CP[");
+            this.sgf = this.sgf.replace(/copyright\s*\[/g, "CP[");
+
+            this.kifu = WGo.Kifu.fromSgf(this.sgf);
+            this.SendBubbleGameInfo(this.kifu);
+            this.kifuReader = new WGo.KifuReader(this.kifu, true, false);
+            this.goban.setSize(this.kifu.size);
+
+            this.kifuReader.last();
+            let totalMoveNum = this.kifuReader.game.stack.length - 1;
+            this.SetBubbleTotalMoveNum(totalMoveNum);
+
+            console.log(this.kifuReader);
+
+            this.DisplayPosition(this.kifuReader.game.position.schema);
+            this.AddListeners();
+        }
+
+        Key(x, y) {
+            return `${x},${y}`;
+        }
+
+        AddListeners() {
+            this.keyIntervals = {};
+
+            document.addEventListener("keydown", (e) => {
+                if (this.keyIntervals[e.code]) return;
+                this.lastMoveNavigation = Date.now();
+                let delay = 50; //ms
+
+                if (e.code === "ArrowRight") {
+                    this.Next();
+                    this.keyIntervals[e.code] = setInterval(() => this.ArrowRightEvent(), delay);
+                } else if (e.code === "ArrowLeft") {
+                    this.Previous();
+                    this.keyIntervals[e.code] = setInterval(() => this.ArrowLeftEvent(), delay);
+                }
+
+            });
+
+            document.addEventListener("keyup", (e) => {
+                this.lastMoveNavigation = Date.now();
+                if (this.keyIntervals[e.code]) {
+                    clearInterval(this.keyIntervals[e.code]);
+                    delete this.keyIntervals[e.code];
+                }
+            });
+
+            this.goban.addEventListener("wheel", (x, y, wheelEvent) => {
+                if (wheelEvent.deltaY < 0) { this.Previous(); }
+                else if (wheelEvent.deltaY > 0) { this.Next(); }
+            }, { passive: false });
+
+            //onwheel = (event) => {  }
+
+            document.addEventListener("keydown", (e) => {
+                if (e.code === "ShiftLeft" || e.code === "ShiftRight") this.shiftHeld = true;
+            });
+
+            document.addEventListener("keyup", (e) => {
+                if (e.code === "ShiftLeft" || e.code === "ShiftRight") this.shiftHeld = false;
+            });
+
+            // mouse hover
+            this.goban.addEventListener("mousemove", review_board_mouse_move.bind(goban, this));
+            this.goban.addEventListener("mouseout", review_board_mouse_out.bind(goban, this));
+
+            // Other mouse behavior
+            this.goban.addEventListener("mousedown", (x, y) => {
+                if (x < 0 || y < 0) return;
+
+                this.isMouseDown = true;
+                this.dragVisited.clear();
+
+                if (this.tool === 'turn' || this.tool === 'black' || this.tool === 'white') {
+                    return;
+                }
+
+                // mark tools
+                let exists = this.IsMarked(x, y);
+                if (exists) exists = this.IsSameMark(x, y, this.tool);
+
+                this.dragMode = exists ? "remove" : "add";
+                //console.log(`Set drag mode: ${this.dragMode}`);
+                this.ApplyDragAt(x, y);
+            });
+
+            document.addEventListener("mouseup", () => {
+                //console.log(`Mouse up`);
+                this.isMouseDown = false;
+                this.dragMode = null;
+                this.dragVisited.clear();
+
+            });
+
+        }
+
+        // Mouse drag
+        ApplyDragAt(x, y) {
+            if (!this.isMouseDown) return;
+            if (x < 0 || y < 0) return;
+
+            const key = this.Key(x, y);
+            if (this.dragVisited.has(key)) return;
+            this.dragVisited.add(key);
+
+            if (this.dragMode === "add") {
+                //console.log(`Drag mode add.`);
+                if (!this.IsMarked(x, y)) {
+                    if (this.tool === "outline" ||
+                        this.tool === "SL" ||
+                        this.tool === "SM" ||
+                        this.tool === "mini"
+                        ) {
+                        let color = undefined;
+                        if (this.shiftHeld) color = WGo.W;
+                        this.AddMark(x, y, this.tool, color);
+
+                    } else {
+                        this.AddMark(x, y, this.tool);
+                    }
+                } else if (!this.IsSameMark(x, y, this.tool)) {
+                    this.kifuReader.node.removeMarkup({ x, y });
+                    this.AddMark(x, y, this.tool);
+                }
+            }
+            else if (this.dragMode === "remove") {
+                //console.log(`Drag mode remove.`);
+                //console.log(`Is marked = ${this.IsMarked(x, y)}`);
+                if (this.IsMarked(x, y)) {
+                    this.kifuReader.node.removeMarkup({ x, y });
+                    this.DisplayPosition(this.kifuReader.game.position.schema, this.kifuReader.node.move);
+                }
+            }
+        }
+
+        RemoveAllMarks() {
+            console.log(`Removing all marks.`);
+            console.log(this.kifuReader.node.markup);
+            for (let i = this.kifuReader.node.markup.length - 1; i >= 0; i--) {
+                let mark = this.kifuReader.node.markup[i];
+                this.kifuReader.node.removeMarkup(mark);
+            };
+
+            this.DisplayPosition();
+        }
+
+        ArrowLeftEvent() {
+            let delay = 50;
+            if (Date.now() - this.lastMoveNavigation < this.moveNavigationDelay) return;
+            this.Previous(); // immediate trigger
+        }
+
+        ArrowRightEvent() {
+            if (Date.now() - this.lastMoveNavigation < this.moveNavigationDelay) return;
+            this.Next();
+        }
+
+        DisplayPosition(position, move) {
+            if (position === undefined) {
+                position = this.kifuReader.game.position.schema;
+            }
+            if (move === undefined) {
+                if (this.kifuReader.node.move != undefined) {
+                    move = this.kifuReader.node.move;
+                } else {
+                    move = { 'x': -1, 'y': -1 };
+                }
+            }
+
+            this.goban.removeAllObjects();
+            this.DisplaySetup();
+            let newArray = this.Convert1DArrayTo2DArray(position);
+            let size = Math.sqrt(position.length);
+
+            for (let x = 0; x < size; x++) {
+                for (let y = 0; y < size; y++) {
+                    if (newArray[x][y] === WGo.B) {
+                        this.goban.addObject([
+                            { x: x, y: y, c: WGo.B }
+                        ]);
+                    } else if (newArray[x][y] === WGo.W) {
+                        this.goban.addObject([
+                            { x: x, y: y, c: WGo.W }
+                        ]);
+                    }
+                }
+            }
+            if (!this.coordinatesAdded) {
+                this.AddCoordinates();
+            }
+
+            this.SetLastMove(move.x, move.y);
+            this.DisplayMarks();
+            this.blackCapCount = this.kifuReader.game.position.capCount.black;
+            this.whiteCapCount = this.kifuReader.game.position.capCount.white;
+            this.UpdateBubbleMoveNum();
+
+        }
+
+        DisplayMarks() {
+            let marks = this.kifuReader.node.markup; // Array
+            if (marks === undefined) return;
+
+            for (let i = 0; i < marks.length; i++) {
+                let mark = marks[i];
+                //console.log(`Mark`); console.log(mark);
+                this.goban.addObject([
+                    { "x": mark.x, "y": mark.y, "type": mark.type, "c": mark.c }
+                ]);
+            }
+        }
+
+        DisplaySetup() {
+            let setup = this.kifuReader.node.setup;
+            if (setup === undefined) return;
+
+            let game = this.kifuReader.game;
+
+            for (let i = 0; i < setup.length; i++) {
+                let stone = setup[i];
+                game.setStone(stone.x, stone.y, stone.c);
+            }
+        }
+
+
+        AddCoordinates() {
+            this.coordinatesAdded = true;
+            // Add coordinates
+            let coordinates = {
+                // draw on grid layer
+                grid: {
+                    draw: function (args, goban) {
+                        var ch, t, xright, xleft, ytop, ybottom;
+
+                        this.fillStyle = GetLineColor();
+                        this.textBaseline = "middle";
+                        this.textAlign = "center";
+                        this.font = goban.stoneRadius + "px " + (goban.font || "");
+
+                        xright = goban.getX(-0.75);
+                        xleft = goban.getX(goban.size - 0.25);
+                        ytop = goban.getY(-0.75);
+                        ybottom = goban.getY(goban.size - 0.25);
+
+                        for (var i = 0; i < goban.size; i++) {
+                            ch = i + "A".charCodeAt(0);
+                            if (ch >= "I".charCodeAt(0)) ch++;
+
+                            t = goban.getY(i);
+                            this.fillText(goban.size - i, xright, t);
+                            this.fillText(goban.size - i, xleft, t);
+
+                            t = goban.getX(i);
+                            this.fillText(String.fromCharCode(ch), t, ytop);
+                            this.fillText(String.fromCharCode(ch), t, ybottom);
+                        }
+
+                        this.fillStyle = GetLineColor();
+                    }
+                }
+            }
+            goban.addCustomObject(coordinates);
+            // End Add Coordinates
+        }
+
+        Convert1DArrayTo2DArray(_array) {
+            const size = Math.sqrt(_array.length);
+
+            if (!Number.isInteger(size)) {
+                throw new Error("Array length is not a perfect square");
+            }
+
+            const newArray = Array.from({ length: size }, () => Array(size));
+
+            for (let x = 0; x < size; x++) {
+                for (let y = 0; y < size; y++) {
+                    let index = y + (x * size);
+                    newArray[x][y] = _array[index];
+                }
+            }
+
+            return newArray;
+        }
+
+        Next() {
+            console.log(`Going to next move.`);
+            this.kifuReader.next(0);
+
+            this.blackCapCount = this.kifuReader.game.position.capCount.black;
+            this.whiteCapCount = this.kifuReader.game.position.capCount.white;
+            this.DisplayPosition(this.kifuReader.game.position.schema);
+        }
+
+        Previous() {
+            console.log(`Going to previous move.`);
+            let executed_previous = this.kifuReader.previous();
+            if (!executed_previous) {
+                console.log(`Could not go to previous move.`);
+                console.log(this.kifuReader);
+            }
+            if (this.inBranchCount > 0) this.inBranchCount--;
+            this.blackCapCount = this.kifuReader.game.position.capCount.black;
+            this.whiteCapCount = this.kifuReader.game.position.capCount.white;
+            this.DisplayPosition(this.kifuReader.game.position.schema);
+        }
+
+        SetLastMove(x, y) {
+            if (x === -1) return;
+            this.goban.addObject([
+                { x: x, y: y, type: "CR" }
+            ]);
+        }
+
+        GoToIndex(index) {
+            if (index < 0) index = 0;
+            //console.log(`going to index ${index}`);
+            let loopCount = 0;
+            while (index > this.kifuReader.game.stack.length &&
+                this.kifuReader.node.children.length > 0) {
+
+                if (this.inBranchCount > 0) this.inBranchCount++;
+                this.kifuReader.next(0);
+                loopCount++;
+            }
+            while (index < this.kifuReader.game.stack.length &&
+                this.kifuReader.node.parent !== null) {
+                if (this.inBranchCount > 0) this.inBranchCount--;
+                this.kifuReader.previous();
+                loopCount++;
+            }
+
+            this.DisplayPosition(this.kifuReader.game.position.schema);
+        }
+
+        UpdateBubbleMoveNum() {
+            if (typeof bubble_fn_moveNum === "function") {
+
+                let num = this.kifuReader.game.stack.length - 1;
+                let bubble_data = {
+                    "output1": num,
+                    "output2": this.inBranchCount
+                };
+                bubble_fn_moveNum(bubble_data);
+            }
+        }
+
+        SetBubbleTotalMoveNum(totalMoveNum) {
+            if (typeof bubble_fn_totalMoveNum === "function") {
+                bubble_fn_totalMoveNum(totalMoveNum);
+            }
+        }
+
+        SendBubbleGameInfo(kifu) {
+            console.log(kifu);
+            let bubble_obj = {
+                "output1": kifu.info.black.name,
+                "output2": kifu.info.black.rank,
+                "output3": kifu.info.white.name,
+                "output4": kifu.info.white.rank
+            };
+
+            let moves = ['x:-1,y:-1,c:0'];
+            let node = kifu.root;
+            let loopCount = 0;
+            while (node != undefined && node.children != undefined && node.children.length > 0) {
+                loopCount++;
+                if (loopCount > 1000) {
+                    console.log("ERROR: Infinite Loop!");
+                    return;
+                }
+
+                let move = node.children[0];
+                let moveString = `x:${move.move.x},y:${move.move.y},c:${move.move.c}`
+                moves.push(moveString);
+
+                node = node.children[0];
+            };
+
+            bubble_fn_kifu_player_info(bubble_obj);
+            bubble_fn_kifu_result(kifu.info.RE);
+            bubble_fn_kifu_komi(kifu.info.KM);
+            bubble_fn_kifu_moves(moves);
+        }
+
+        GoForwardFiveMoves() {
+            this.GoToIndex(this.kifuReader.game.stack.length + 5);
+        }
+
+        GoBackFiveMoves() {
+            this.GoToIndex(this.kifuReader.game.stack.length - 5);
+        }
+
+        GoToEnd() {
+            this.kifuReader.last();
+            this.DisplayPosition();
+        }
+
+        GoToStart() {
+            this.kifuReader.first();
+            this.inBranchCount = 0;
+            this.DisplayPosition();
+        }
+
+        BoardClicked(x, y) {
+            console.log(`Review Board Clicked: ${x}:${y}`);
+            console.log(`Tool: ${this.tool}`);
+            _last_mark = undefined;
+            _lastX = -1;
+            _lastY = -1;
+
+            if (this.tool != 'turn') {
+                if (this.tool === 'black' || this.tool === 'white') {
+                    this.AddStone(x, y, this.tool);
+                    return;
+                } else {
+                    //this.AddMark(x, y, this.tool);
+                }
+
+                return;
+            }
+
+            // Check if a move is at the position in the game.
+            let isEmpty = this.kifuReader.game.getStone(x, y) === 0;
+            console.log(`${isEmpty}:${this.shiftHeld}`);
+            if (isEmpty && this.shiftHeld) {
+                this.NavigateForwardToMove(x, y);
+            } else if (isEmpty) {
+                if (this.tool === 'turn') {
+                    if (!this.kifuReader.game.isValid(x, y)) return;
+                    this.MoveForwardNodeOrCreateNode(x, y);
+                }
+            } else if (this.shiftHeld) {
+                this.NavigateBackToMove(x, y);
+            } else {
+                //console.log(`Move is not empty: ${x}:${y}`);
+            }
+        }
+
+        NavigateForwardToMove(x, y) {
+            let checkFuture = true;
+            this.NavigateToMove(x, y, checkFuture);
+        }
+
+        NavigateBackToMove(x, y) {
+            console.log(`Navigate back to move ${x}-${y}`);
+            let checkFuture = false;
+            this.NavigateToMove(x, y, checkFuture);
+        }
+
+        NavigateToMove(x, y, inFuture) {
+            if (inFuture) {
+                if (!this.CheckMoveExistInFuture(x, y)) return;
+            }
+
+            let safetyCounter = 0; // prevent infinite loops
+            let node = this.kifuReader.node;
+            console.log(`Starting navigation loop.`);
+            console.log(node);
+
+            if (inFuture) {
+                while (node !== undefined &&
+                    node.children != undefined &&
+                    node.children.length &&
+                    safetyCounter < 1000) {
+                    if (node.move != undefined) {
+                        if (node.move.x === x && node.move.y === y) break;
+                    }
+                    this.Next();
+
+                    node = this.kifuReader.node;
+                    safetyCounter++;
+                    if (safetyCounter === 1000) console.log(`ERROR: Infinite loop!`);
+                }
+            } else {
+                while (node !== undefined &&
+                    node.parent != undefined &&
+                    node.parent != null &&
+                    safetyCounter < 1000) {
+                    if (node.move != undefined) {
+                        if (node.move.x === x && node.move.y === y) break;
+                    }
+                    this.Previous();
+
+                    node = this.kifuReader.node;
+                    safetyCounter++;
+                    console.log(`Loop count: ${safetyCounter}`);
+                    if (safetyCounter === 1000) console.log(`ERROR: Infinite loop!`);
+                }
+            }
+
+            this.DisplayPosition(this.kifuReader.game.position.schema);
+        }
+
+        CheckMoveExistInFuture(x, y) {
+            if (this.kifuReader.node === undefined) return false;
+            let node = this.kifuReader.node;
+            if (node.children === undefined) return false;
+
+            let loopCount = 0;
+            while (node.children.length > 0 && loopCount < 1000) {
+                loopCount++;
+
+                node = node.children[0];
+                if (node.move.x === x && node.move.y === y) return true;
+
+                if (loopCount === 1000) console.log("ERROR: Infinite loop!");
+            }
+
+            return false;
+        }
+
+        // helper
+        Sleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+
+        /**************************
+            Handle AI Variations
+        ***************************/
+
+        // Format 'n-n:n-n:n-n' where n = number.
+        async PlayOutBranch(branch, delay = this.aiBranchAutoPlayDelay) {
+
+            if (this.inBranchCount > 0) {
+                let goTo = this.kifuReader.game.stack.length - this.inBranchCount;
+                this.GoToIndex(goTo);
+            }
+
+            console.log('Playing out AI branch.');
+            let branch_moves = branch.split(':');
+
+            for (let i = 0; i < branch_moves.length; i++) {
+                if (i === 0) bubble_fn_playing_ai_var(1);
+
+                let [x, y] = branch_moves[i].split('-').map(Number);
+                //console.log(`${x} ${y}`);
+                let canPlay = true;
+                if (x === undefined || y === undefined) canPlay = false;
+                if (x < 0 || x >= this.goban.size) canPlay = false;
+                if (y < 0 || y >= this.goban.size) canPlay = false;
+
+                if (canPlay) {
+                    this.MoveForwardNodeOrCreateNode(x, y, this.kifuReader.game.turn);
+                }
+
+                if (i + 1 === branch_moves.length) bubble_fn_playing_ai_var(0);
+                await this.Sleep(delay);
+            }
+        }
+
+        SetTool(_tool) {
+            this.tool = _tool;
+        }
+
+
+        /****************************
+            Handle Variation Logic
+        *****************************/
+
+        MoveForwardNodeOrCreateNode(x, y, color) {
+            if (color === undefined) color = this.kifuReader.game.turn;
+
+            // Go forward to child if child is found.
+            let child = this.CheckNodeChildrenForNode(x, y, color);
+            PlayAudioClick();
+
+            if (child >= 0) {
+                if (this.inBranchCount > 0) this.inBranchCount++;
+                else if (child > 0) this.inBranchCount++;
+
+                this.kifuReader.next(child);
+                this.DisplayPosition(this.kifuReader.game.position.schema, this.kifuReader.move);
+                return;
+            }
+
+            // Add a new child node
+            var newNode = new WGo.KNode({
+                move: {
+                    x: x,
+                    y: y,
+                    c: color
+                }
+            }, this.kifuReader.node);
+
+            this.kifuReader.node.appendChild(newNode);
+            this.kifuReader.next(this.kifuReader.node.children.length - 1);
+            this.inBranchCount++
+            this.DisplayPosition(this.kifuReader.game.position.schema, newNode.move);
+        }
+
+        CheckNodeChildrenForNode(x, y, color) {
+            if (this.kifuReader.node.move === undefined) return -1; // This is root.
+
+            for (let i = 0; i < this.kifuReader.node.children.length; i++) {
+                let current_node = this.kifuReader.node.children[i];
+                if (current_node.move.x === x &&
+                    current_node.move.y === y &&
+                    current_node.move.c === color) return i;
+            }
+            return -1;
+        }
+
+        AddMark(x, y, type, color) {
+
+            let node = this.kifuReader.node;
+            let exist = this.CheckMarkExist(this.kifuReader.node.markup, x, y);
+
+            if (exist >= 0 && node.markup[exist].type === type) {
+                node.removeMarkup({ "x": x, "y": y });
+                this.DisplayPosition(this.kifuReader.game.position.schema, node.move);
+                return;
+            }
+
+            let node_obj = {
+                "x": x,
+                "y": y,
+                "type": type,
+                "c": color
+            };
+            //console.log(node_obj);
+            node.addMarkup(node_obj);
+            //console.log(node);
+            this.DisplayPosition(this.kifuReader.game.position.schema, node.move);
+        }
+
+        CheckMarkExist(marks, x, y) {
+            if (marks === undefined) return -1;
+            for (let i = 0; i < marks.length; i++) {
+                let mark = marks[i];
+
+                if (mark.x === x && mark.y === y) return i;
+            }
+
+            return -1;
+        }
+
+        AddStone(x, y, type) {
+            let color = WGo.B;
+            if (type === 'white') color = WGo.W;
+
+            let node = this.kifuReader.node;
+            this.MoveForwardNodeOrCreateNode(x, y, color);
+        }
+
+        IsMarked(x, y) {
+            let marks = this.kifuReader.node.markup; // Array
+            if (marks === undefined) return false;
+
+            for (let i = 0; i < marks.length; i++) {
+                if (marks[i].x === x && marks[i].y === y) return true;
+            }
+
+            return false;
+        }
+
+        IsSameMark(x, y, type) {
+            let marks = this.kifuReader.node.markup; // Array
+            if (marks === undefined) return false;
+
+            for (let i = 0; i < marks.length; i++) {
+                if (marks[i].x === x && marks[i].y === y) {
+                    let typeFound = marks[i].type;
+                    return typeFound === type;
+                }
+            }
+
+            return false;
+        }
+
+        //+++++++++++++++++
+        // Show blue move
+        //+++++++++++++++++
+
+        ShowBlueMove(x, y) {
+            let blue_move = {
+                type: "blue_move",
+                x: x,
+                y: y,
+            };
+            goban.addObject(blue_move);
+        }
+
+        ShowColorDot(x, y, type) {
+            console.log(`Show color type: ${type} at ${x}-${y}`);
+            let _move = {
+                type: type,
+                x: x,
+                y: y,
+            };
+            goban.addObject(_move);
+        }
+    }
+
+
+
+
+    // ********************************
+    // Below is code for drawhandlers
+    // ********************************
+
+    // dot drawing handler
+    WGo.Board.drawHandlers.red_dot = {
+        stone: {
+            draw: function (args, board) {
+                var xr = board.getX(args.x),
+                    yr = board.getY(args.y),
+                    sr = board.stoneRadius;
+
+                this.fillStyle = "red";
+                this.beginPath();
+                this.arc(xr - board.ls, yr - board.ls, sr / 3, 0, 2 * Math.PI, true);
+                this.fill();
+            },
+        },
+    }
+
+    // move quality drawing handlers
+    WGo.Board.drawHandlers.blunder_dot = {
+        stone: {
+            draw: function (args, board) {
+                var xr = board.getX(args.x),
+                    yr = board.getY(args.y),
+                    sr = board.stoneRadius;
+
+                this.fillStyle = "red";
+                this.beginPath();
+                this.arc(xr - board.ls + (sr/1.5), yr - board.ls - (sr/1.5), sr / 3, 0, 2 * Math.PI, true);
+                this.fill();
+            },
+        },
+    }
+
+    WGo.Board.drawHandlers.mistake_dot = {
+        stone: {
+            draw: function (args, board) {
+                var xr = board.getX(args.x),
+                    yr = board.getY(args.y),
+                    sr = board.stoneRadius;
+
+                this.fillStyle = "orange";
+                this.beginPath();
+                this.arc(xr - board.ls + (sr / 1.5), yr - board.ls - (sr / 1.5), sr / 3, 0, 2 * Math.PI, true);
+                this.fill();
+            },
+        },
+    }
+
+    WGo.Board.drawHandlers.inaccuracy_dot = {
+        stone: {
+            draw: function (args, board) {
+                var xr = board.getX(args.x),
+                    yr = board.getY(args.y),
+                    sr = board.stoneRadius;
+
+                this.fillStyle = "yellow";
+                this.beginPath();
+                this.arc(xr - board.ls + (sr / 1.5), yr - board.ls - (sr / 1.5), sr / 3, 0, 2 * Math.PI, true);
+                this.fill();
+            },
+        },
+    }
+
+    WGo.Board.drawHandlers.good_dot = {
+        stone: {
+            draw: function (args, board) {
+                var xr = board.getX(args.x),
+                    yr = board.getY(args.y),
+                    sr = board.stoneRadius;
+
+                this.fillStyle = "green";
+                this.beginPath();
+                this.arc(xr - board.ls + (sr / 1.5), yr - board.ls - (sr / 1.5), sr / 3, 0, 2 * Math.PI, true);
+                this.fill();
+            },
+        },
+    }
+
+    WGo.Board.drawHandlers.ai_dot = {
+        stone: {
+            draw: function (args, board) {
+                var xr = board.getX(args.x),
+                    yr = board.getY(args.y),
+                    sr = board.stoneRadius;
+
+                this.fillStyle = "blue";
+                this.beginPath();
+                this.arc(xr - board.ls + (sr / 1.5), yr - board.ls - (sr / 1.5), sr / 3, 0, 2 * Math.PI, true);
+                this.fill();
+            },
+        },
+    }
+
+    // blue move drawing handler
+    WGo.Board.drawHandlers.blue_move = {
+        stone: {
+            draw: function (args, board) {
+                var xr = board.getX(args.x),
+                    yr = board.getY(args.y),
+                    sr = board.stoneRadius;
+
+                this.fillStyle = "#ADE8F4AA";
+                this.beginPath();
+                this.arc(xr - board.ls, yr - board.ls, sr, 0, 2 * Math.PI, true);
+                this.fill();
+            },
+        },
+    }
+
+    WGo.Board.drawHandlers.outlineReview = {
+        stone: {
+            draw: function (args, board) {
+                args.c = args.playerColor;
+                if (args.alpha) this.globalAlpha = args.alpha;
+                else this.globalAlpha = 0.3;
+                if (args.stoneStyle) Board.drawHandlers[args.stoneStyle].stone.draw.call(this, args, board);
+                else board.stoneHandler.stone.draw.call(this, args, board);
+                this.globalAlpha = 1;
+            }
+        }
+    }
+
+    // *************************************************
+    // Below is code copied for mouse hovering behavior
+    // *************************************************
+
+    // board mousemove callback
+    var review_board_mouse_move = function (wgoReview, x, y) {
+        // set playerColor;
+        let playerColor;
+        let isToolMark = false;
+        let isMarked = wgoReview.IsMarked(x, y);
+
+        if (wgoReview.tool === 'turn') {
+            playerColor = wgoReview.kifuReader.game.turn;
+        } else if (wgoReview.tool === 'black') {
+            playerColor = WGo.B;
+        } else if (wgoReview.tool === 'white') {
+            playerColor = WGo.W;
+        } else {
+            //if (wgoReview.IsMarked(x, y)) return;
+            isToolMark = true;
+        }
+
+        // Mouse drag
+        if (wgoReview.isMouseDown && wgoReview.dragMode && wgoReview.tool !== 'turn') {
+            //console.log(this.dragMode);
+            wgoReview.ApplyDragAt(x, y);
+            return;
+        }
+
+        if (_last_mark) {
+            // clean everything
+            if (wgoReview.IsMarked(x, y)) return;
+            goban.removeObject(_last_mark);
+            _last_mark = null;
+            _lastX = -1;
+            _lastY = -1;
+        }
+
+        if (x < 0) return;
+        if (y < 0) return;
+        // Check if empty position
+        if (wgoReview.kifuReader.game.getStone(x, y) !== 0 && !isToolMark) {
+            _lastX = -1;
+            _lastY = -1;
+
+            return;
+        }
+        // remove old mark
+        if (_last_mark) {
+            if (wgoReview.IsMarked(x, y)) return;
+            goban.removeObject(_last_mark);
+            delete _last_mark;
+        }
+
+        // Check for valid move
+        if (!wgoReview.kifuReader.game.isValid(x, y, playerColor) && !isToolMark) {
+            _last_mark = {
+                type: "red_dot",
+                x: x,
+                y: y,
+            };
+            goban.addObject(_last_mark);
+
+            return;
+        }
+        // save current position
+        _lastX = x;
+        _lastY = y;
+
+        if (x != -1 && y != -1 && !isToolMark) {
+            _last_mark = {
+                type: "outlineReview",
+                x: x,
+                y: y,
+                playerColor: playerColor
+            };
+            goban.addObject(_last_mark);
+        } else if (x != -1 && y != -1) {
+
+            if (wgoReview.IsMarked(x, y)) return;
+            let color = undefined;
+            if (wgoReview.tool === 'outline' && wgoReview.shiftHeld) color = WGo.W;
+            else if (wgoReview.tool === 'SL' && wgoReview.shiftHeld) color = WGo.W;
+            else if (wgoReview.tool === 'SM' && wgoReview.shiftHeld) color = WGo.W;
+            else if (wgoReview.tool === 'mini' && wgoReview.shiftHeld) color = WGo.W;
+            _last_mark = {
+                type: wgoReview.tool,
+                x: x,
+                y: y,
+                c: color
+            };
+            goban.addObject(_last_mark);
+        }
+    }
+
+    // board mouseout callback
+    var review_board_mouse_out = function (wgoReview) {
+        if (wgoReview.IsMarked(_lastX, _lastY)) return;
+        if (_last_mark) {
+            // clean everything
+            goban.removeObject(_last_mark);
+            _last_mark = undefined;
+            _lastX = -1;
+            _lastY = -1;
+        }
+    }
+
+</script>

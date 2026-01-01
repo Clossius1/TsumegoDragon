@@ -1,0 +1,387 @@
+﻿<script>
+
+    // https://ogs.readme.io/docs/time-control
+
+    console.log('Clock Script Starting');
+
+    const blackTimeLeftEl = document.getElementById("black_time_left");
+    const whiteTimeLeftEl = document.getElementById("white_time_left");
+
+    class Byo_Yomi {
+        main_time;
+        periods_total_time;
+        expiration; // The current player's clock expiration.
+        black_main_time;
+        black_period_time;
+        black_periods;
+        white_main_time;
+        white_period_time;
+        white_periods;
+
+        constructor(_main_time, _period_time, _periods) {
+            this.main_time = _main_time;
+            this.periods_total_time = _period_time;
+
+            this.black_main_time = _main_time;
+            this.black_period_time = _period_time;
+            this.black_periods = _periods;
+
+            this.white_main_time = _main_time;
+            this.white_period_time = _period_time;
+            this.white_periods = _periods;
+        }
+    }
+
+    class Fischer {
+        black_time_left;
+        white_time_left;
+        time_to_add;
+        max_time;
+        expiration;
+
+        constructor(_start_time, _time_increment, _max_time) {
+            this.black_time_left = _start_time;
+            this.white_time_left = _start_time;
+            this.time_to_add = _time_increment;
+            this.max_time = _max_time;
+        }
+    }
+
+    class Game_Clock {
+
+        black_id;
+        white_id;
+        current_player_id;
+        game_time_control = ``; // Fischer, Byoyomi, Simple, ect...
+        main_time = 0;
+        timerSound;
+        timerSoundLastPlayed = 0;
+        countDownStart = 5000;
+        time_control;
+        timeControlObj;
+        ogsGameReference;
+        clocksLoaded = false;
+        byo_yomi_clock;
+        fischer_clock;
+
+        CLOCKTYPE = {
+            'byoyomi': 'byoyomi',
+            'fischer': 'fischer'
+        };
+
+        // Get the inital settings for clock handling.
+        SetBasicClockInformation(time, black, white, ogsGameRef)
+        {
+            console.log(`Setting up clock:`, ogsGameRef);
+    	    this.black_id = black;
+            this.white_id = white;
+            this.game_time_control = time;
+            this.ogsGameReference = ogsGameRef;
+
+            this.timeControlObj = JSON.parse(this.ogsGameReference.game_api_data.time_control_parameters);
+
+            if (time === this.CLOCKTYPE.fischer) {
+                console.log(`Creating fischer clock.`);
+                console.log(this.timeControlObj);
+                this.fischer_clock = new Fischer(this.timeControlObj.initial_time,
+                    this.timeControlObj.time_increment,
+                    this.timeControlObj.max_time);
+                console.log(this.fischer_clock);
+            } else if (time === this.CLOCKTYPE.byoyomi) {
+                console.log(`Creating Byo_Yomi clock`);
+                this.byo_yomi_clock = new Byo_Yomi(this.timeControlObj.main_time,
+                    this.timeControlObj.period_time,
+                    this.timeControlObj.periods);
+
+                console.log(this.byo_yomi_clock);
+            }
+        }
+
+        SetTimerSound(lowTimerSound)
+        {
+            console.log(`Timer sound set: ${lowTimerSound}`);
+    	    this.timerSound = new Audio(lowTimerSound);
+        }
+
+        ConvertTimeToClockString(timeInMs) {
+
+            if (timeInMs < 0) timeInMs = 0;
+            const timeInS = Math.ceil(timeInMs / 1000);
+
+            // Format MM:SS
+            const mm = String(Math.floor(timeInS / 60)).padStart(2, '0');
+            const ss = String(timeInS % 60).padStart(2, '0');
+
+            return `${mm}:${ss}`;
+        }
+
+        PlayTimerSound()
+        {
+    	    if(this.timerSoundLastPlayed === 0 || Date.now() - this.timerSoundLastPlayed >= 1000)
+            {
+                this.timerSound.play();
+                this.timerSoundLastPlayed = Date.now();
+            }
+        }
+
+        OGSClockMessage (data)
+        {
+            this.current_player_id = data.current_player;
+            // Last move is the move just played.
+            // This is how long it took to get to me.
+            let timeSinceLastMove = data.now - data.last_move;
+            let delay = Date.now() - data.now;
+
+            console.log(`Game Time Control: ${this.game_time_control}`);
+            if (this.game_time_control === this.CLOCKTYPE.fischer) {
+                this.ClockFischer(data);
+            } else if (this.game_time_control === this.CLOCKTYPE.byoyomi) {
+                this.ClockByoYomi(data);
+            }
+
+        }
+
+        ClockFischer(data)
+        {
+            console.log(`Updating fischer clock`);
+            const expiration_ms = data.expiration;
+            this.fischer_clock.expiration = expiration_ms;
+            console.log(data);
+            this.fischer_clock.black_time_left = data.black_time.thinking_time;
+            this.fischer_clock.white_time_left = data.white_time.thinking_time;
+
+            console.log(this.fischer_clock);
+            this.UpdateClockDisplays();
+            
+            if (typeof EverySecond === 'function') {
+                this.EverySecond();
+            }
+        }
+
+        SetClockFischer() {
+            if (!this.fischer_clock.expiration) return;
+            console.log(`Setting fischer clock`);
+            const time_left = (this.fischer_clock.expiration - Date.now()) / 1000;
+
+            if (this.black_id === this.current_player_id) {
+                this.fischer_clock.black_time_left = time_left;
+                if (this.fischer_clock.black_time_left <= (this.countDownStart/1000)) {
+                    this.PlayTimerSound();
+                }
+            } else if (this.white_id === this.current_player_id) {
+                this.fischer_clock.white_time_left = time_left;
+                if (this.fischer_clock.white_time_left <= (this.countDownStart/1000)) {
+                    this.PlayTimerSound();
+                }
+            }
+
+            this.UpdateClockDisplays();
+        }
+
+        ClockByoYomi(data) {
+            console.log(data);
+
+            const expiration_ms = data.expiration;
+            this.byo_yomi_clock.expiration = data.expiration;
+
+            this.byo_yomi_clock.black_main_time = data.black_time.thinking_time;
+            this.byo_yomi_clock.black_periods = data.black_time.periods;
+            this.byo_yomi_clock.black_period_time = data.black_time.period_time;
+            
+            this.byo_yomi_clock.white_main_time = data.white_time.thinking_time;
+            this.byo_yomi_clock.white_periods = data.white_time.periods;
+            this.byo_yomi_clock.white_period_time = data.white_time.period_time;
+
+            console.log(this.byo_yomi_clock);
+            this.UpdateClockDisplays();
+            if (typeof EverySecond === 'function') {
+                this.EverySecond();
+            }
+        }
+
+        SetClockByoyomi() {
+            console.log(`Updating Byo Clock`);
+            if (this.current_player_id === undefined) return;
+            if (this.black_id === undefined) return;
+            if (this.white_id === undefined) return;
+
+            if (this.black_id === this.current_player_id) {
+                console.log(`Black's turn'`);
+                const clock = this.byo_yomi_clock;
+                const expiration_ms = clock.expiration;
+                console.log(clock);
+                const black_periods_s = clock.black_periods * clock.periods_total_time;
+                const black_periods_ms = black_periods_s * 1000;
+                const black_main_time_ms = expiration_ms - Date.now() - black_periods_ms;
+
+                if (black_main_time_ms <= 0) {
+                    clock.black_main_time = 0;
+                    console.log(`Updating Overtime`);
+                    console.log(clock);
+
+                    const time_left_ms = clock.expiration - Date.now();
+                    const periods_left = Math.ceil(time_left_ms / (clock.periods_total_time * 1000));
+                    clock.black_periods = periods_left;
+
+                    let periods_left_ms = ((clock.black_periods - 1) *
+                        clock.periods_total_time) *
+                        1000;
+
+                    const time_remaining_ms = time_left_ms - periods_left_ms;
+                    clock.black_period_time = time_remaining_ms / 1000;
+                    if (time_remaining_ms <= this.countDownStart) this.PlayTimerSound();
+                    console.log(clock);
+                } else {
+                    clock.black_main_time = black_main_time_ms / 1000;
+                }
+            }
+
+            else if (this.white_id === this.current_player_id) {
+                console.log(`White's turn'`);
+                const clock = this.byo_yomi_clock;
+                const expiration_ms = clock.expiration;
+                console.log(clock);
+                const white_periods_s = clock.white_periods * clock.periods_total_time;
+                const white_periods_ms = white_periods_s * 1000;
+                const white_main_time_ms = expiration_ms - Date.now() - white_periods_ms;
+
+                if (white_main_time_ms <= 0) {
+                    clock.white_main_time = 0;
+                    console.log(`Updating Overtime`);
+                    console.log(clock);
+
+                    const time_left_ms = clock.expiration - Date.now();
+                    const periods_left = Math.ceil(time_left_ms / (clock.periods_total_time * 1000));
+                    clock.white_periods = periods_left;
+
+                    let periods_left_ms = ((clock.white_periods - 1) *
+                        clock.periods_total_time) *
+                        1000;
+
+                    const time_remaining_ms = time_left_ms - periods_left_ms;
+                    clock.white_period_time = time_remaining_ms / 1000;
+                    if (time_remaining_ms <= this.countDownStart) this.PlayTimerSound();
+                    console.log(clock);
+                } else {
+                    clock.white_main_time = white_main_time_ms / 1000;
+                }
+            }
+
+            this.UpdateClockDisplays();
+        }
+
+        SetTimeControl(type)
+        {
+            this.game_time_control = type;
+        }
+
+
+
+        /*****************************
+        **  Handle the clock display
+        ******************************/
+
+        UpdateClockDisplays() {
+            if (this.game_time_control === this.CLOCKTYPE.byoyomi) {
+                this.UpdateByoYomiClockDisplay();
+            } else if (this.game_time_control === this.CLOCKTYPE.fischer) {
+                this.UpdateFischerClockDisplay();
+            }
+        }
+
+        UpdateFischerClockDisplay() {
+            console.log(`Updating displays`);
+            let clock = this.fischer_clock;
+            console.log(clock);
+            let black_main_s = this.ConvertTimeToClockString(clock.black_time_left * 1000);
+            let white_main_s = this.ConvertTimeToClockString(clock.white_time_left * 1000);
+            console.log(`${white_main_s}`);
+            if (clock.black_time_left < 0) black_main_s = '00:00';
+            if (clock.white_time_left < 0) white_main_s = '00:00';
+
+            blackTimeLeftEl.innerText = black_main_s.replaceAll('NaN', '00');
+            whiteTimeLeftEl.innerText = white_main_s.replaceAll('NaN', '00');
+
+            if (clock.black_time_left < 0) {
+                let isBlack = true;
+                this.ogsGameReference.TimedOut(isBlack, this.black_id, this.white_id);
+            } else if (clock.white_time_left < 0) {
+                let isBlack = false;
+                this.ogsGameReference.TimedOut(isBlack, this.black_id, this.white_id);
+            }
+        }
+
+        UpdateByoYomiClockDisplay() {
+            let clock = this.byo_yomi_clock;
+
+            // Handle Black
+
+            // Create black clock string
+            let black_main_s = this.ConvertTimeToClockString(clock.black_main_time * 1000);
+            let black_overtime_s = this.ConvertTimeToClockString(clock.black_period_time * 1000);
+            let black_periods = `(${clock.black_periods})`;
+            if (clock.black_periods === 1) black_periods = `<div style="color: red; display: inline-block">(SD)</div>`;
+            let _string = `${black_main_s}   ${black_overtime_s} ${black_periods}`;
+            _string = _string.replaceAll('NaN', '00');
+
+            if (clock.black_periods <= 0) _string = `00:00   00:00 (0)`;
+            // Update the div container
+            blackTimeLeftEl.innerText = '';
+            blackTimeLeftEl.insertAdjacentHTML('beforeend', _string);
+
+            if (clock.expiration < Date.now() && this.current_player_id === this.black_id) {
+                // Make black resign if user is black.
+                let isBlack = true;
+                this.ogsGameReference.TimedOut(isBlack, this.black_id, this.white_id);
+            }
+
+
+            // Handle White
+
+            // Create white clock string
+            let white_main_s = this.ConvertTimeToClockString(clock.white_main_time * 1000);
+            let white_overtime_s = this.ConvertTimeToClockString(clock.white_period_time * 1000);
+            let white_periods = `(${clock.white_periods})`;
+            if (clock.white_periods === 1) white_periods = `<div style="color: red; display: inline-block">(SD)</div>`;
+            _string = `${white_main_s}   ${white_overtime_s} ${white_periods}`;
+            _string = _string.replaceAll('NaN', '00');
+
+            if (clock.white_periods <= 0) _string = `00:00   00:00 (0)`;
+            // Update the div container
+            whiteTimeLeftEl.innerText = '';
+            whiteTimeLeftEl.insertAdjacentHTML('beforeend', _string);
+
+            if (clock.expiration < Date.now() && this.current_player_id === this.white_id) {
+                // Make white resign if user is white.
+                let isBlack = false;
+                this.ogsGameReference.TimedOut(isBlack, this.black_id, this.white_id);
+            }
+        }
+
+        // **********************
+        // ** Pix Clock
+        // **********************
+
+        timeout;
+        EverySecond() {
+            window.clearTimeout(this.timeout);
+            this.timeout = setTimeout(() => {
+                if (this.ogsGameReference === undefined) return;
+                if (this.ogsGameReference.phase != 'play') return;
+
+                if (this.game_time_control === this.CLOCKTYPE.byoyomi) {
+                    this.SetClockByoyomi();
+                } else if (this.game_time_control === this.CLOCKTYPE.fischer) {
+                    this.SetClockFischer();
+                }
+
+                this.EverySecond();
+            }, 500);
+        }
+
+        //***********************
+        // End Pix Clock
+        // **********************
+    }
+
+</script>

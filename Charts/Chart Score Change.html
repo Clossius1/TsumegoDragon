@@ -1,0 +1,46 @@
+﻿<div id="line_chart_score_change" style="width: 100%; height: 400px;"></div>
+
+<script>
+    let line_chart_score_change;
+    function CreateScoreChangeLineChart(title = '',
+        x_data = [],
+        x_type = [],
+        y_names = [],
+        y_types = [],
+        series_names = [],
+        series_data = [],
+        dark_theme) {
+
+        line_chart_score_change = new TD_Chart('line_chart_score_change', dark_theme);
+        line_chart_score_change.CreateLineChart(title,
+            x_data,
+            x_type,
+            y_names,
+            y_types,
+            series_names,
+            series_data
+        );
+
+        let series = line_chart_score_change.chart.getOption().series;
+        series[0].markPoint = {
+            data: [
+              { type: 'max', name: 'Max' },
+              { type: 'min', name: 'Min' }
+            ],
+            label: {
+                color: 'lightblue'
+            }
+        }
+
+        line_chart_score_change.chart.setOption({series: series});
+    }
+
+    function ScoreScoreChangeMoveLine(index) {
+        if (!line_chart_score_change) {
+            console.log(`ScoreWinRateMoveLine Chart not found.`);
+            return;
+        }
+        line_chart_score_change.DrawVerticalLineAtIndex(index);
+    }
+
+</script>

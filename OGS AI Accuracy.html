@@ -1,0 +1,355 @@
+﻿<script>
+
+	var gameStages = {
+        "opening": {"min": 1, "max":29},
+        "early_Middle_Game": {"min": 30, "max":69},
+        "late_Middle_Game": {"min": 70, "max":119},
+        "endgame": {"min": 120, "max":1000}
+    };
+
+    const MOVE_VALUE_BREAKPOINTS = {
+        "EXCELLENT": 1.0,
+        "GOOD": 3.5,
+        "INACCURACY": 7.0,
+        "MISTAKE": 10.0
+	};
+
+    // Returns 1 for odd and 0 for even.
+    function IsOdd(num) { return num % 2;}
+
+    /*
+    Key Moves Idea/Concept
+    	The top ai move is >= 25% more than the second best ai move.
+        The top ai move is repeated multiple times.
+        The top ai move is >= 15 points.
+    */
+
+    // Weights for player's accuracy score
+    var accuracyWinRateErrorMargin = 0.0001;
+    var accuracyScoreErrorMargin = 0.1;
+    const aiAccuracyScoreOffset = 0.2;
+
+    let odd_player_top5 = 0;
+    let even_player_top5 = 0;
+
+    // List to send to bubble
+    var p1Brilliant = [];
+    var p2Brilliant = [];
+    var p1Best = [];
+    var p2Best = [];
+    var p1Excellent = [];
+    var p2Excellent = [];
+    var p1Good = [];
+    var p2Good = [];
+    var p1Inaccuracy = [];
+    var p2Inaccuracy = [];
+    var p1Mistake = [];
+    var p2Mistake = [];
+    var p1Blunder = [];
+    var p2Blunder = [];
+
+    // Moves that made the most dramatic difference
+    var keyMoves = [];
+
+    // Get the accuracy scores of the players.
+    function CheckAccuracy (data, moves) {
+
+        var p1TopWinRateMoves = [];
+        var p1TopScoreMoves = [];
+        var p2TopWinRateMoves = [];
+        var p2TopScoreMoves = [];
+        var oddNum = false;
+
+        for (var i=0; i<moves.length; i++) {
+
+            oddNum = (IsOdd(i) === 1);
+            var moveKey = `move-${i}`;
+            var prevMoveKey = `move-${i-1}`;
+            var currentMove;
+            var branches;
+            var previousBranches = [];
+            var move = moves[i];
+
+            if(data[moveKey] != undefined) {
+            	currentMove = data[moveKey];
+                branches = currentMove.branches;
+
+                // Example call for move-100
+                let grades = updateGameGrades({
+                    data,
+                    moveKey: moveKey
+                });
+
+                // Get and send move grades
+                if (grades.moveLength >= moves.length) {
+                    console.log(grades);
+
+                    let bubble_odd = {
+                        'output1': grades.oddGrades.opening,
+                        'output2': grades.oddGrades.earlyMidgame,
+                        'output3': grades.oddGrades.lateMidgame,
+                        'output4': grades.oddGrades.endgame
+                    }
+                    let bubble_even = {
+                        'output1': grades.evenGrades.opening,
+                        'output2': grades.evenGrades.earlyMidgame,
+                        'output3': grades.evenGrades.lateMidgame,
+                        'output4': grades.evenGrades.endgame
+                    }
+                    let bubble_overall = {
+                        'output1': grades.oddGrades.overall,
+                        'output2': grades.evenGrades.overall
+                    }
+
+                    bubble_fn_grades_odd(bubble_odd);
+                    bubble_fn_grades_even(bubble_even);
+                    bubble_fn_grades_overall(bubble_overall);
+                }
+            }
+
+            if (data[prevMoveKey] != undefined) {
+                previousBranches = data[prevMoveKey].branches;
+                if (!previousBranches) {
+                    console.log(`ERROR no AI branches found.`);
+                    console.log(data[prevMoveKey]);
+                }
+            }
+
+            if(i > 0) {
+
+                var good_win_rate = false;
+                var good_score = false;
+
+                var isBrilliant = IsBrilliant(currentMove, previousBranches, oddNum);
+                var isBest = IsBest(currentMove, previousBranches, oddNum);
+                var isExcellent = IsExcellent(move);
+                var isGood = IsGood(move);
+                var isInaccuracy = IsInaccuracy(move);
+                var isMistake = IsMistake(move);
+                var isBlunder = IsBlunder(move);
+
+                let isTopFive = IsTopFive(currentMove, previousBranches);
+
+                // P1 Winrate Check
+                if (oddNum) {
+                    if (isTopFive) { odd_player_top5 += 1; }
+                    if(isInaccuracy) {p1Inaccuracy.push(move.move_number);}
+                    if(isMistake) {p1Mistake.push(move.move_number);}
+                    if(isBlunder) {p1Blunder.push(move.move_number);}
+
+                    if(isBest && !isInaccuracy && !isMistake && !isBlunder) {p1Best.push(move.move_number);}
+                    if(isBrilliant && !isBest  && !isInaccuracy && !isMistake && !isBlunder) {p1Brilliant.push(move.move_number);}
+                    if(isExcellent && !isBrilliant && !isBest) {p1Excellent.push(move.move_number);}
+                    if(isGood && !isBrilliant && !isBest) {p1Good.push(move.move_number);}
+
+
+                    var currentWinRate = move.win_rate;
+                    var currentScore = move.score;
+
+                    if(previousBranches?.length > 0) {
+                        var bestMoveWinRate = previousBranches[0].win_rate - accuracyWinRateErrorMargin;
+                        var bestScore = previousBranches[0].score;
+
+                        if(currentWinRate >= bestMoveWinRate)
+                            {good_win_rate = true;}
+
+                        if(currentScore >= bestScore - accuracyScoreErrorMargin)
+                        {good_score = true;}
+                    }
+
+                }
+
+                // P2 Winrate Check
+                else {
+                    if (isTopFive) { even_player_top5 += 1; }
+
+                    if(isInaccuracy) {p2Inaccuracy.push(move.move_number);}
+                    if(isMistake) {p2Mistake.push(move.move_number);}
+                    if(isBlunder) {p2Blunder.push(move.move_number);}
+
+                    if(isBest  && !isInaccuracy && !isMistake && !isBlunder) {p2Best.push(move.move_number);}
+                    if(isBrilliant && !isBest  && !isInaccuracy && !isMistake && !isBlunder) {p2Brilliant.push(move.move_number);}
+                    if(isExcellent && !isBrilliant && !isBest) {p2Excellent.push(move.move_number);}
+                    if(isGood && !isBrilliant && !isBest) {p2Good.push(move.move_number);}
+
+
+                    var currentWinRate = move.win_rate;
+                    var currentScore = move.score;
+
+                    if(previousBranches?.length > 0) {
+                        var worstMoveWinRate = previousBranches[0].win_rate;
+                        var worstScore = previousBranches[0].score;
+
+                        if(currentWinRate <= worstMoveWinRate + accuracyWinRateErrorMargin)
+                            {good_win_rate = true;}
+
+                        if(currentScore <= worstScore + accuracyScoreErrorMargin)
+                        {good_score = true;}
+
+                    }
+                }
+
+                    // Compare current move to best move.
+                    if(good_win_rate) {
+                        if(oddNum) {
+                            p1TopWinRateMoves.push(i);
+                        } else {
+                            p2TopWinRateMoves.push(i);
+                        }
+                    }
+
+                    if(good_score) {
+                        if(oddNum) {
+                            p1TopScoreMoves.push(i);
+                        } else {
+                            p2TopScoreMoves.push(i);
+                        }
+                    }
+
+            }
+        }
+
+        let odd_percentage = odd_player_top5 / Math.ceil(moves.length/2);
+        let even_percentage = even_player_top5 / Math.floor(moves.length / 2);
+
+        let top_five_bubble_data = {
+            "output1": odd_percentage,
+            "output2": even_percentage
+        };
+
+        bubble_fn_top_five_ai(top_five_bubble_data);
+
+        var bubbleData = {
+            "outputlist1": p1TopWinRateMoves,
+            "outputlist2":p1TopScoreMoves,
+            "outputlist3": p2TopWinRateMoves,
+            "outputlist4":p2TopScoreMoves
+        }
+        bubble_fn_top_moves_accuracy(bubbleData);
+
+        bubbleData = {
+            "outputlist1": p1Brilliant,
+            "outputlist2":p2Brilliant,
+        }
+        bubble_fn_brilliant(bubbleData);
+
+        bubbleData = {
+            "outputlist1": p1Best,
+            "outputlist2":p2Best,
+        }
+        bubble_fn_best(bubbleData);
+
+        bubbleData = {
+            "outputlist1": p1Excellent,
+            "outputlist2":p2Excellent,
+        }
+        bubble_fn_excellent(bubbleData);
+
+        bubbleData = {
+            "outputlist1": p1Good,
+            "outputlist2":p2Good,
+        }
+        bubble_fn_good(bubbleData);
+
+        bubbleData = {
+            "outputlist1": p1Inaccuracy,
+            "outputlist2":p2Inaccuracy,
+        }
+        bubble_fn_inaccuracy(bubbleData);
+
+        bubbleData = {
+            "outputlist1": p1Mistake,
+            "outputlist2":p2Mistake,
+        }
+        bubble_fn_mistake(bubbleData);
+
+        bubbleData = {
+            "outputlist1": p1Blunder,
+            "outputlist2":p2Blunder,
+        }
+        bubble_fn_blunder(bubbleData);
+    }
+
+
+    function IsBrilliant(move, prevBranches, isOdd) {
+        if (!prevBranches) return false;
+        if(prevBranches.length < 1) {return false;}
+        //if(move.move_number <= gameStages.opening.max) {return false;}
+
+        var aiTopScore = prevBranches[0].score;
+        var score = move.score;
+
+        if (score + aiAccuracyScoreOffset >= aiTopScore && isOdd) {return true;}
+        else if (score - aiAccuracyScoreOffset <= aiTopScore && !isOdd) {return true;}
+
+        return false;
+    }
+
+    function IsBest (move, prevBranches, isOdd) {
+        if (!prevBranches) return false;
+        if(prevBranches.length < 1) {return false;}
+        //if(move.move_number <= gameStages.opening.max) {return false;}
+        if(prevBranches[0].moves.length < 1) {return false;}
+        if(move.move.x != prevBranches[0].moves[0].x) {return false;}
+        if(move.move.y != prevBranches[0].moves[0].y) {return false;}
+
+        return true;
+    }
+
+    function IsTopFive(move, prevBranches) {
+        if (!prevBranches) return false;
+        let count = prevBranches.length;
+        if (count > 5) count = 5;
+
+        for (let i = 0; i < count; i++) {
+            let ai_move = prevBranches[i].moves[0];
+            if (ai_move === undefined) continue;
+            if (move.move.x === ai_move.x && move.move.y === ai_move.y) return true;
+        }
+
+        return false;
+    }
+
+    function IsExcellent(move) {
+		var delta = getDelta(move);
+		return Math.abs(delta) <= MOVE_VALUE_BREAKPOINTS["EXCELLENT"];
+	}
+
+	function IsGood(move) {
+		var delta = getDelta(move);
+		return Math.abs(delta) > MOVE_VALUE_BREAKPOINTS["EXCELLENT"] &&
+			   Math.abs(delta) <= MOVE_VALUE_BREAKPOINTS["GOOD"];
+	}
+
+	function IsInaccuracy(move) {
+		var delta = getDelta(move);
+		return Math.abs(delta) > MOVE_VALUE_BREAKPOINTS["GOOD"] &&
+			   Math.abs(delta) <= MOVE_VALUE_BREAKPOINTS["INACCURACY"];
+	}
+
+	function IsMistake(move) {
+		var delta = getDelta(move);
+		return Math.abs(delta) > MOVE_VALUE_BREAKPOINTS["INACCURACY"] &&
+			   Math.abs(delta) <= MOVE_VALUE_BREAKPOINTS["MISTAKE"];
+	}
+
+	function IsBlunder(move) {
+		var delta = getDelta(move);
+		return Math.abs(delta) > MOVE_VALUE_BREAKPOINTS["MISTAKE"];
+	}
+
+    function usesWinRate(move_number) {
+        return move_number <= gameStages.opening.max;
+    }
+
+    function moveSign(move_number) {
+        return IsOdd(move_number) ? -1 : 1;
+    }
+
+    function getDelta(move) {
+        var sign = moveSign(move.move_number);
+
+        return move.score_change * sign;
+    }
+
+</script>

@@ -1,0 +1,34 @@
+﻿<div id="grade_radar_chart" style="width: 100%; height: 400px;"></div>
+
+<script>
+    let grade_radar_chart;
+    let grade_radar_indicator = [];
+    function CreateGradeRadarPerformanceChart(
+        title = '',
+        series_names = [],
+        series_data = []
+    ) {
+        grade_radar_chart = new TD_Chart('grade_radar_chart', 'dark');
+        grade_radar_chart.CreateRadarChart(
+            title,
+            grade_radar_indicator,
+            series_names,
+            series_data,
+            ['#000', 'white']
+        )
+    }
+
+    function CreateGradeRadarIndicator(_indicator) {
+        grade_radar_indicator = _indicator;
+    }
+
+    function PushGradeRadorData(data) {
+        let option = grade_radar_chart.chart.getOption();
+        option.series[0].data.push({
+            'name': '',
+            'value': data
+        });
+        grade_radar_chart.chart.setOption(option);
+    }
+
+</script>

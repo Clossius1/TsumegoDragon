@@ -1,0 +1,59 @@
+﻿<div id="bar_chart" style="width: 100%; height: 400px;"></div>
+
+<script>
+
+    function CreateBarChart(values) {
+        const moveNumbers = values.map((_, i) => i + 1); // x-axis labels
+
+        const chartDom = document.getElementById('bar_chart');
+        let barChart = echarts.getInstanceByDom(chartDom) || echarts.init(chartDom, 'dark');
+
+        const option = {
+            title: { text: 'Seconds Per Move' },
+            tooltip: { trigger: 'axis' },
+            xAxis: {
+                type: 'category',
+                data: moveNumbers,
+                axisLine: { show: false }
+            },
+            yAxis: {
+                type: 'value',
+                axisLine: { show: false }
+            },
+            series: [
+                {
+                    type: 'bar',
+                    data: values.map(v => ({
+                        value: v,
+                        itemStyle: {
+                            color: v >= 0 ? 'gray' : 'white' // positive → black, negative → white
+                        }
+                    })),
+                    markLine: {
+                        symbol: 'none',
+                        silent: true,
+                        animation: false,
+                        lineStyle: {
+                            type: 'solid',
+                            width: 2,
+                            opacity: 0.8
+                        },
+                        data: [
+                            {
+                                xAxis: 5,
+                                yAxisIndex: 'all'
+                            }
+                        ]
+                    }
+                }
+            ]
+        };
+
+        barChart.setOption(option, true);
+        //drawVerticalLineAtIndex(0, barChart, 'bar');
+    }
+
+    // Example usage:
+    //CreateBarChart([0.5, -0.2, 1.3, -0.8, 0.1, -1.5, 2]);
+
+</script>

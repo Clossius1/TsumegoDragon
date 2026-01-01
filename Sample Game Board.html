@@ -1,0 +1,70 @@
+﻿
+<body>
+    <div id='sample_game'></div>
+</body>
+<script>
+
+    const sampleGame = '(;FF[4]CA[UTF - 8]GM[1]DT[2025 - 12-03]' +
+        'GN[TsumegoDragon_com]PB[TD_1763836796811]PW[Oroton]BR[2d]WR[27k]TM[300]OT[11 fischer]' +
+        'RE[B + 6.5]SZ[5]KM[0.5]RU[Chinese]' +
+        ';B[cc](;W[cb](;B[dc](;W[db](;B[bc](;W[bb]' +
+        '(; B[ec](;W[bd](;B[ad](;W[de](;B[cd](;W[ce](;B[be]' +
+        '(;W[ed](;B[dd](;W[eb](;B[ee](;W[da](;B[ac](;W[ba](;B[ab](;W[aa](;B[](;W[]' +
+        ')))))))))))))))))))))))) ';
+    let sample_div_element = document.getElementById('sample_game');
+    let delayBetweenSampleMoves = 500; // ms
+
+    let sampleBoard = new WGo.Board(sample_div_element, { width: 500, size: 5 });
+    let sampleKifu = WGo.Kifu.fromSgf(sampleGame);
+    let sampleReader = new WGo.KifuReader(sampleKifu);
+
+    playKifuLoop(sampleReader, sampleBoard, delayBetweenSampleMoves);
+
+    function playKifuLoop(sampleReader, sampleBoard, delayBetweenSampleMoves) {
+        const change = sampleReader.next();
+
+        // Update board
+        DisplayPositionInSampleGame(sampleReader.game.getPosition().schema, sampleBoard);
+
+        if (sampleReader.node.children.length === 0) {
+            // Restart if end reached
+            sampleReader.first();
+            DisplayPositionInSampleGame(sampleReader.game.getPosition().schema, sampleBoard);
+        }
+
+        setTimeout(() => playKifuLoop(sampleReader, sampleBoard, delayBetweenSampleMoves), delayBetweenSampleMoves);
+    }
+
+    function DisplayPositionInSampleGame(schema, sampleBoard) {
+        sampleBoard.removeAllObjects();
+
+        const newSamplePosition = GetSample2DPosition(schema);
+
+        for (let y = 0; y < newSamplePosition.length; y++) {
+            for (let x = 0; x < newSamplePosition[y].length; x++) {
+                const color = newSamplePosition[y][x];
+                if (color === 1) sampleBoard.addObject({ x, y, c: WGo.B });
+                else if (color === -1) sampleBoard.addObject({ x, y, c: WGo.W });
+            }
+        }
+    }
+
+    function GetSample2DPosition(schema) {
+        const size = Math.sqrt(schema.length);
+        const pos2D = [];
+
+        for (let y = 0; y < size; y++) {
+            pos2D[y] = [];
+            for (let x = 0; x < size; x++) {
+                const value = schema[y * size + x];
+                if (value === WGo.B) pos2D[y][x] = 1;
+                else if (value === WGo.W) pos2D[y][x] = -1;
+                else pos2D[y][x] = 0;
+            }
+        }
+        return pos2D;
+    }
+
+
+
+</script>

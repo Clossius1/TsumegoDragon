@@ -1,0 +1,118 @@
+﻿<script>
+    console.log(`WGG Script Started.`);
+
+    class WGG {
+         // This script should handle WGo Game Logic.
+
+        game;
+        pass = 0;
+        last_x;
+        last_y;
+
+        constructor() {}
+
+        // Create a WGo Game.
+        CreateGame(size, ko) {
+            this.game = new WGo.Game(size, ko);
+        }
+
+        // Add moves to the position
+        AddStones(game, sgfMoves, color) {
+            if (sgfMoves === undefined) { return game; }
+            if (sgfMoves === null) { return game; }
+            if (sgfMoves === '') { return game; }
+
+            let letters = ['a','b','c','d','e','f','g','h','i','j','k','l','m','n','o','p','q','r','s','t','u','v','w','x','y','z'];
+
+            for (let i = 0; i < sgfMoves.length; i += 2) {
+                let x = -1;
+                let y = -1;
+
+                // Get the indexes of the letters.
+                for (let a = 0; a < letters.length; a++) {
+                    if (sgfMoves.charAt(i) === letters[a]) { x = a; }
+                    if (sgfMoves.charAt(i + 1) === letters[a]) { y = a; }
+                }
+
+                // Add the moves.
+                if (x != -1 && y != -1) {
+                    let added = game.addStone(x, y, color);
+                    if (!added) { console.log('Cannot add move. ' + sgfMoves); }
+                }
+            }
+
+            return game;
+        }
+
+        PlayMove(x, y) {
+
+            /*
+                Array number If move is valid method returns array
+                of captured stones saved as objects:
+                {x: number, y: number}.
+
+                If move is invalid method returns error code:
+                1 - given coordinates are not on board.
+                2 - on given coordinates already is a stone.
+                3 - suicide (currently they are forbbiden).
+                4 - repeated position.
+                5 - 1 turn passed
+                6 - 2 turns passed in a row.
+            */
+
+            if (x === -1 && y === -1) {
+                let passTurn = this.PassTurn();
+                if (typeof passTurn === 'boolean') return passTurn;
+                else if (passTurn === 1) return 5;
+                else if (passTurn === 2) return 6;
+                else return false;
+            }
+
+            let move = this.game.play(x, y);
+            if (typeof move === "number") return move;
+            this.pass = 0;
+            this.last_x = x;
+            this.last_y = y;
+            return move;
+
+        }
+
+        PassTurn() {
+
+            this.game.pass(this.game.turn);
+            this.pass++;
+
+            return this.pass;
+        }
+
+        SetGamePosition(stringPosition, currentColor, lastY, lastX) {
+
+            this.last_x = lastX;
+            this.last_y = lastY;
+
+            console.log('Setting game position');
+            console.log(stringPosition);
+            // Split the string by commas and convert each value to a number
+            const position = stringPosition.split(",").map(Number);
+
+            let size = Math.sqrt(position.length);
+            for (let x = 0; x < size; x++) {
+                for (let y = 0; y < size; y++) {
+                    let index = (y * size) + x;
+                    let color = position[index];
+                    if (color === 2) { color = -1; }
+
+                    this.game.setStone(x, y, color);
+                }
+            }
+
+            if (currentColor === 2) { currentColor = -1; }
+            this.game.turn = currentColor;
+        }
+
+        GameResumed() {
+            this.pass = pass - 1;
+            this.game.popPosition();
+        }
+    }
+</script>

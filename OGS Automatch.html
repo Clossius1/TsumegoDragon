@@ -1,0 +1,582 @@
+﻿<script>
+
+    let automatchRankDistance = 3;
+    let automatchCount = 5;
+    let automatchCountFirstCall = false;
+    let automatchList = [];
+    let automatchListLoaded = false;
+    let currentAutomatchUUID = null;
+    let automatchOffers9Blitz = new Map();
+    let automatchOffers13Blitz = new Map();
+    let automatchOffers19Blitz = new Map();
+    let automatchOffers9Rapid = new Map();
+    let automatchOffers13Rapid = new Map();
+    let automatchOffers19Rapid = new Map();
+    let automatchOffers9Live = new Map();
+    let automatchOffers13Live = new Map();
+    let automatchOffers19Live = new Map();
+    let playerRank = -1;
+    let playerId = -1;
+
+    const CONDITION = {
+        "preferred": "preferred",
+        "required": "required"
+    };
+
+    const SIZE = {
+        "_9": "9x9",
+        "_13": "13x13",
+        "_19": "19x19"
+    };
+
+    const SPEED = {
+        "blitz": "blitz",
+        "rapid": "rapid",
+        "live": "live"
+    };
+
+    const SYSTEM = {
+        "byoyomi": "byoyomi",
+        "fischer": "fischer"
+    };
+
+    function SetAutomatchPlayerRank(rank) {
+        playerRank = rank;
+        console.log(`Set my rank: ${rank}`);
+
+        if (rank >= 28) automatchRankDistance = 5; // For 2kyu or stronger
+    }
+
+    function SetAutomatchPlayerId(newId) {
+        playerId = newId;
+        console.log(`Set automatch playerID: ${playerId}`);
+    }
+
+    function IsLiveOrBlitz(pref) {
+        return pref.size_speed_options.some(opt =>
+            opt.speed === "live" || opt.speed === "blitz" || opt.speed === 'rapid'
+        );
+    }
+
+
+    function AutomatchAdd(data) {
+        if (!data) return;
+        if (!automatchCountFirstCall) {
+            bubble_fn_automatchCount(automatchCount);
+            automatchCountFirstCall = true;
+        }
+
+        if (!IsLiveOrBlitz(data.preferences)) return;
+
+        automatchList.push(data.uuid);
+        automatchCount = automatchList.length;
+        console.log(data);
+
+        LogAutomatchRequest(data);
+
+        if (playerId != data.player.id) {
+            if (CheckForTimeSettings(data, '9_blitz') && CheckForRulesSettings(data)) automatchOffers9Blitz.set(data.uuid, data);
+            if (CheckForTimeSettings(data, '13_blitz') && CheckForRulesSettings(data)) automatchOffers13Blitz.set(data.uuid, data);
+            if (CheckForTimeSettings(data, '19_blitz') && CheckForRulesSettings(data)) automatchOffers19Blitz.set(data.uuid, data);
+            if (CheckForTimeSettings(data, '9_rapid') && CheckForRulesSettings(data)) automatchOffers9Rapid.set(data.uuid, data);
+            if (CheckForTimeSettings(data, '13_rapid') && CheckForRulesSettings(data)) automatchOffers13Rapid.set(data.uuid, data);
+            if (CheckForTimeSettings(data, '19_rapid') && CheckForRulesSettings(data)) automatchOffers19Rapid.set(data.uuid, data);
+            if (CheckForTimeSettings(data, '9_live') && CheckForRulesSettings(data)) automatchOffers9Live.set(data.uuid, data);
+            if (CheckForTimeSettings(data, '13_live') && CheckForRulesSettings(data)) automatchOffers13Live.set(data.uuid, data);
+            if (CheckForTimeSettings(data, '19_live') && CheckForRulesSettings(data)) automatchOffers19Live.set(data.uuid, data);
+        }
+
+        if (automatchListLoaded) {
+            let min = playerRank - automatchRankDistance;
+            let max = playerRank + automatchRankDistance;
+
+            automatchOffers9Blitz = CheckRankAndReturnList(automatchOffers9Blitz, min, max);
+            automatchOffers13Blitz = CheckRankAndReturnList(automatchOffers13Blitz, min, max);
+            automatchOffers19Blitz = CheckRankAndReturnList(automatchOffers19Blitz, min, max);
+
+            automatchOffers9Rapid = CheckRankAndReturnList(automatchOffers9Rapid, min, max);
+            automatchOffers13Rapid = CheckRankAndReturnList(automatchOffers13Rapid, min, max);
+            automatchOffers19Rapid = CheckRankAndReturnList(automatchOffers19Rapid, min, max);
+
+            automatchOffers9Live = CheckRankAndReturnList(automatchOffers9Live, min, max);
+            automatchOffers13Live = CheckRankAndReturnList(automatchOffers13Live, min, max);
+            automatchOffers19Live = CheckRankAndReturnList(automatchOffers19Live, min, max);
+
+            SendBubbleData();
+        }
+    }
+
+    function SendBubbleData() {
+
+        bubble_fn_automatchCount(automatchCount);
+
+        let bubbleData9 = {
+            'output1': automatchOffers9Blitz.size,
+            'output2': automatchOffers9Rapid.size,
+            'output3': automatchOffers9Live.size
+        };
+        let bubbleData13 = {
+            'output1': automatchOffers13Blitz.size,
+            'output2': automatchOffers13Rapid.size,
+            'output3': automatchOffers13Live.size
+        };
+        let bubbleData19 = {
+            'output1': automatchOffers19Blitz.size,
+            'output2': automatchOffers19Rapid.size,
+            'output3': automatchOffers19Live.size
+        };
+        bubble_fn_automatchOffers9(bubbleData9);
+        bubble_fn_automatchOffers13(bubbleData13);
+        bubble_fn_automatchOffers19(bubbleData19);
+
+        console.log(`9_count: ${automatchOffers9Blitz.size} - ${automatchOffers9Rapid.size} - ${automatchOffers9Live.size}`);
+        console.log(`13_count: ${automatchOffers13Blitz.size} - ${automatchOffers13Rapid.size} - ${automatchOffers13Live.size}`);
+        console.log(`19_count: ${automatchOffers19Blitz.size} - ${automatchOffers19Rapid.size} - ${automatchOffers19Live.size}`);
+
+    }
+
+    function CheckRankAndReturnList(automatchOffersList, min, max) {
+        for (const [key, offerData] of automatchOffersList.entries()) {
+            let theirMin = offerData.player.rank - offerData.preferences.lower_rank_diff;
+            let theirMax = offerData.player.rank + offerData.preferences.upper_rank_diff;
+
+            if (
+                offerData.player.rank < min ||
+                offerData.player.rank > max ||
+                playerRank < theirMin ||
+                playerRank > theirMax
+            ) {
+                automatchOffersList.delete(key);
+            }
+        }
+
+        return automatchOffersList;
+    }
+
+    function LogAutomatchRequest(data) {
+
+        // safe access using optional chaining
+        const username = data.player?.username ?? "unknown";
+        const rank = data.player?.rank ?? "unknown";
+        const lower = data.preferences?.lower_rank_diff ? rank - data.preferences.lower_rank_diff : "unknown";
+        const upper = data.preferences?.upper_rank_diff ? rank + data.preferences.upper_rank_diff : "unknown";
+        const rulesCondition = data.preferences?.rules?.condition ?? "unknown";
+        const rulesValue = data.preferences?.rules?.value ?? "unknown";
+
+        let request = `Name: ${username}
+Rank: ${rank}
+Min Rank: ${lower}
+Max Rank: ${upper}
+Rules: ${rulesCondition} : ${rulesValue}
+Rules Acceptable: ${CheckForRulesSettings?.(data) ?? "unknown"}
+My Rank is Good: ${playerRank >= lower && playerRank <= upper}
+Their Rank is Good: ${rank >= playerRank - automatchRankDistance && rank <= playerRank + automatchRankDistance}
+9_blitz: ${CheckForTimeSettings?.(data, `9_blitz`) ?? "unknown"}
+9_rapid: ${CheckForTimeSettings?.(data, `9_rapid`) ?? "unknown"}
+9_live: ${CheckForTimeSettings?.(data, `9_live`) ?? "unknown"}
+13_blitz: ${CheckForTimeSettings?.(data, `13_blitz`) ?? "unknown"}
+13_rapid: ${CheckForTimeSettings?.(data, `13_rapid`) ?? "unknown"}
+13_live: ${CheckForTimeSettings?.(data, `13_live`) ?? "unknown"}
+19_blitz: ${CheckForTimeSettings?.(data, `19_blitz`) ?? "unknown"}
+19_rapid: ${ CheckForTimeSettings?.(data, `19_rapid`) ?? "unknown" }
+19_live: ${CheckForTimeSettings?.(data, `19_live`) ?? "unknown"}`;
+
+        let timeSettingsAreGood = CheckForTimeSettings(data, `9_blitz`);
+        if (!timeSettingsAreGood) timeSettingsAreGood = CheckForTimeSettings(data, `9_rapid`);
+        if (!timeSettingsAreGood) timeSettingsAreGood = CheckForTimeSettings(data, `9_live`);
+        if (!timeSettingsAreGood) timeSettingsAreGood = CheckForTimeSettings(data, `13_blitz`);
+        if (!timeSettingsAreGood) timeSettingsAreGood = CheckForTimeSettings(data, `13_rapid`);
+        if (!timeSettingsAreGood) timeSettingsAreGood = CheckForTimeSettings(data, `13_live`);
+        if (!timeSettingsAreGood) timeSettingsAreGood = CheckForTimeSettings(data, `19_blitz`);
+        if (!timeSettingsAreGood) timeSettingsAreGood = CheckForTimeSettings(data, `19_rapid`);
+        if (!timeSettingsAreGood) timeSettingsAreGood = CheckForTimeSettings(data, `19_live`);
+
+        if (CheckOurRanksQualify(data) && CheckForRulesSettings(data) && timeSettingsAreGood) {
+            console.log(`%c${request}`, "background: green;");
+        } else {
+            console.log(`%c${request}`, "background: red;");
+        }
+    }
+
+    function CheckOurRanksQualify(data) {
+        const rank = data.player?.rank ?? "unknown";
+        const lower = data.preferences?.lower_rank_diff ? rank - data.preferences.lower_rank_diff : "unknown";
+        const upper = data.preferences?.upper_rank_diff ? rank + data.preferences.upper_rank_diff : "unknown";
+        const myLower = playerRank - automatchRankDistance;
+        const myUpper = playerRank + automatchRankDistance;
+
+        if (rank < myLower || rank > myUpper) return false;
+        if (playerRank < lower || playerRank > upper) return false;
+        return true;
+    }
+
+    function AutomatchRemove(uuid) {
+        automatchListLoaded = true;
+
+        // if the map has key, remove it and count the number down.
+        automatchList = automatchList.filter(item => item !== uuid);
+        automatchCount = automatchList.length;
+
+        automatchOffers9Blitz = CheckListHadUUIDAndReturnList(automatchOffers9Blitz, uuid);
+        automatchOffers9Rapid = CheckListHadUUIDAndReturnList(automatchOffers9Rapid, uuid);
+        automatchOffers9Live = CheckListHadUUIDAndReturnList(automatchOffers9Live, uuid);
+
+        automatchOffers13Blitz = CheckListHadUUIDAndReturnList(automatchOffers13Blitz, uuid);
+        automatchOffers13Rapid = CheckListHadUUIDAndReturnList(automatchOffers13Rapid, uuid);
+        automatchOffers13Live = CheckListHadUUIDAndReturnList(automatchOffers13Live, uuid);
+
+        automatchOffers19Blitz = CheckListHadUUIDAndReturnList(automatchOffers19Blitz, uuid);
+        automatchOffers19Rapid = CheckListHadUUIDAndReturnList(automatchOffers19Rapid, uuid);
+        automatchOffers19Live = CheckListHadUUIDAndReturnList(automatchOffers19Live, uuid);
+
+        SendBubbleData()
+    }
+
+    function CheckListHadUUIDAndReturnList(tempAutomatchList, uuid) {
+        if (tempAutomatchList.has(uuid)) {
+            tempAutomatchList.delete(uuid);
+        }
+
+        return tempAutomatchList;
+    }
+
+    function StartAutomatch(size, time_control_preference) {
+        let preferences = GetPreferences(size);
+
+        if (time_control_preference === CONDITION.preferred) {
+            let size_option = GetSizeSpeedOption(size, SYSTEM.byoyomi);
+            preferences.size_speed_options.push(size_option);
+        }
+
+        // generate a new uuid for this search
+        currentAutomatchUUID = crypto.randomUUID();
+        bubble_fn_automatchUUID(currentAutomatchUUID);
+
+        const msg = [
+            "automatch/find_match",
+            {
+                uuid: currentAutomatchUUID,
+                size_speed_options: preferences.size_speed_options,
+                lower_rank_diff: preferences.lower_rank_diff,
+                upper_rank_diff: preferences.upper_rank_diff,
+                rules: preferences.rules,
+                handicap: preferences.handicap
+            }
+        ];
+
+        console.log("Start Automatch:", msg);
+        webSocket.send(JSON.stringify(msg));
+    }
+
+    function CancelAutomatch() {
+        if (!currentAutomatchUUID) return;
+
+        const msg =
+            [
+                "automatch/cancel",
+                {
+                    "uuid": currentAutomatchUUID
+                }
+            ];
+
+        console.log("Cancel Automatch:", msg);
+        webSocket.send(JSON.stringify(msg));
+
+        currentAutomatchUUID = null;
+        bubble_fn_automatchUUID('');
+    }
+
+    function GetSizeSpeedOption(size, system) {
+
+        let [rawSize, speed] = size.split('_');
+        let _size = `${rawSize}x${rawSize}`;
+        if (speed === 'standard') speed = 'live';
+
+        return {
+            size: _size, // ex. 19x19
+            speed: speed, // ex blitz
+            system: system // example fischer
+        }
+    }
+
+    function GetPreferences(size, system = 'fischer') {
+        
+
+        if (size === '9_blitz') {
+            return {
+                size_speed_options: [
+                    {
+                        size: "9x9",
+                        speed: "blitz",
+                        system: system,
+                        time_control: {
+                            system: system,
+                            initial_time: 30,
+                            increment: 5,
+                            max_time: 30
+                        }
+                    }
+                ],
+                lower_rank_diff: automatchRankDistance,
+                upper_rank_diff: automatchRankDistance,
+                rules: {
+                    condition: "required",
+                    value: "japanese"
+                },
+                handicap: {
+                    condition: "preferred",
+                    value: "enabled"
+                }
+            };
+        }
+
+        else if (size === '9_rapid') {
+            return {
+                size_speed_options: [
+                    {
+                        size: "9x9",
+                        speed: "rapid",
+                        system: system,
+                        time_control: {
+                            system: system,
+                            initial_time: 120,  // 2 minutes
+                            increment: 7,
+                            max_time: 120
+                        }
+                    }
+                ],
+                lower_rank_diff: automatchRankDistance,
+                upper_rank_diff: automatchRankDistance,
+                rules: {
+                    condition: "required",
+                    value: "japanese"
+                },
+                handicap: {
+                    condition: "preferred",
+                    value: "enabled"
+                }
+            };
+        }
+
+        else if (size === '9_standard') {
+            return {
+                size_speed_options: [
+                    {
+                        size: "9x9",
+                        speed: "live",
+                        system: system,
+                        time_control: {
+                            system: system,
+                            initial_time: 180,  // 3 minutes
+                            increment: 10,
+                            max_time: 180
+                        }
+                    }
+                ],
+                lower_rank_diff: automatchRankDistance,
+                upper_rank_diff: automatchRankDistance,
+                rules: {
+                    condition: "required",
+                    value: "japanese"
+                },
+                handicap: {
+                    condition: "preferred",
+                    value: "enabled"
+                }
+            };
+        }
+
+        else if (size === '13_blitz') {
+            return {
+                size_speed_options: [
+                    {
+                        size: "13x13",
+                        speed: "blitz",
+                        system: system,
+                        time_control: {
+                            system: system,
+                            initial_time: 30,
+                            increment: 5,
+                            max_time: 30
+                        }
+                    }
+                ],
+                lower_rank_diff: automatchRankDistance,
+                upper_rank_diff: automatchRankDistance,
+                rules: {
+                    condition: "required",
+                    value: "japanese"
+                },
+                handicap: {
+                    condition: "preferred",
+                    value: "enabled"
+                }
+            };
+        }
+
+        else if (size === '13_rapid') {
+            return {
+                size_speed_options: [
+                    {
+                        size: "13x13",
+                        speed: "rapid",
+                        system: system,
+                        time_control: {
+                            system: system,
+                            initial_time: 180,
+                            increment: 7,
+                            max_time: 180
+                        }
+                    }
+                ],
+                lower_rank_diff: automatchRankDistance,
+                upper_rank_diff: automatchRankDistance,
+                rules: {
+                    condition: "required",
+                    value: "japanese"
+                },
+                handicap: {
+                    condition: "preferred",
+                    value: "enabled"
+                }
+            };
+        }
+
+        else if (size === '13_standard') {
+            return {
+                size_speed_options: [
+                    {
+                        size: "13x13",
+                        speed: "live",
+                        system: system,
+                        time_control: {
+                            system: system,
+                            initial_time: 300,
+                            increment: 10,
+                            max_time: 300
+                        }
+                    }
+                ],
+                lower_rank_diff: automatchRankDistance,
+                upper_rank_diff: automatchRankDistance,
+                rules: {
+                    condition: "required",
+                    value: "japanese"
+                },
+                handicap: {
+                    condition: "preferred",
+                    value: "enabled"
+                }
+            };
+        }
+
+        else if (size === '19_blitz') {
+            return {
+                size_speed_options: [
+                    {
+                        size: "19x19",
+                        speed: "blitz",
+                        system: system,
+                        time_control: {
+                            system: system,
+                            initial_time: 30,
+                            increment: 5,
+                            max_time: 30
+                        }
+                    }
+                ],
+                lower_rank_diff: automatchRankDistance,
+                upper_rank_diff: automatchRankDistance,
+                rules: {
+                    condition: "required",
+                    value: "japanese"
+                },
+                handicap: {
+                    condition: "preferred",
+                    value: "enabled"
+                }
+            };
+        }
+
+        else if (size === '19_rapid') {
+            return {
+                size_speed_options: [
+                    {
+                        size: "19x19",
+                        speed: "rapid",
+                        system: system,
+                        time_control: {
+                            system: system,
+                            initial_time: 300,  // 5 minutes
+                            increment: 7,
+                            max_time: 300
+                        }
+                    }
+                ],
+                lower_rank_diff: automatchRankDistance,
+                upper_rank_diff: automatchRankDistance,
+                rules: {
+                    condition: "required",
+                    value: "japanese"
+                },
+                handicap: {
+                    condition: "preferred",
+                    value: "enabled"
+                }
+            };
+        }
+
+        else if (size === '19_standard') {
+            return {
+                size_speed_options: [
+                    {
+                        size: "19x19",
+                        speed: "live",
+                        system: system,
+                        time_control: {
+                            system: system,
+                            initial_time: 600,
+                            increment: 10,
+                            max_time: 600
+                        }
+                    }
+                ],
+                lower_rank_diff: automatchRankDistance,
+                upper_rank_diff: automatchRankDistance,
+                rules: {
+                    condition: "required",
+                    value: "japanese"
+                },
+                handicap: {
+                    condition: "preferred",
+                    value: "enabled"
+                }
+            };
+        }
+
+        return {};
+    }
+
+
+    function CheckForTimeSettings(data, type) {
+        const [rawSize, speed] = type.split('_');
+        const size = `${rawSize}x${rawSize}`;
+
+        let size_speed_options = data.preferences.size_speed_options; // Array
+
+        let allMatch = false;
+
+        return data.preferences.size_speed_options.some(opt =>
+            opt.size === size &&
+            opt.speed === speed &&
+            opt.system === "fischer"
+        );
+    }
+
+    function CheckForRulesSettings(data) {
+        if (data.preferences.rules.condition === 'required' && data.preferences.rules.value !== 'japanese') return false;
+        return true;
+    }
+
+
+</script>

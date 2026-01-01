@@ -1,0 +1,393 @@
+﻿<body>
+    <script>
+
+        let webSocket;
+        let local_jwt;
+        let game_id;
+        let player_id;
+        let latency = 0;
+        let clock;
+        let connected = false;
+        let games;
+        let activeGames = [];
+        let callbacks = [];
+        let challengeWaiting = false;
+        let automatchLoaded = false;
+        let my_challenges = [];
+
+        console.log('Starting OGS Connection Script.');
+
+	    function loadOGS (jwt, new_player_id)
+        {
+
+            player_id = new_player_id;
+            local_jwt = jwt;
+    	    webSocket = new WebSocket('wss://online-go.com');
+
+
+
+            SubscribeToMessages(messageCallback, 'connection script');
+
+    	    webSocket.onopen = (event) => {
+
+                setInterval(() => {
+                    webSocket.send('["net/ping",{}]');
+                    bubble_fn_ping(0);
+                }, 5000);
+
+                setInterval(() => {
+
+                    webSocket.send(JSON.stringify(["stats/online", {"interval":1800},2]));
+
+                }, 18000);
+
+                webSocket.onmessage = (event) => {
+                    const json = JSON.parse(event.data);
+                    OnMessage(json[0], json[1]);
+    		    };
+    	    }
+        }
+
+        // Subscribe a function to the callback list when a message arrives.
+        function SubscribeToMessages (callback, name) {
+    	    callbacks.push(callback);
+            console.log(name + ' subscribed to messages');
+        }
+
+        // Unsubscribe a function from the callback list.
+        function UnsubscribeFromMessages (callback) {
+    	    callbacks.remove(callback);
+        }
+
+        // OGS Server has sent a message with some data.
+        function OnMessage(type, data) {
+            for(var i=0; i<callbacks.length; i++) {
+        	    let callback = callbacks[i];
+                if(callback === undefined) {console.log('ERROR: Empty callback.' );
+                                           return;}
+                callback(type, data);
+            }
+        }
+
+        // Split and handle the different message types.
+        function messageCallback(type, data) {
+        	    if(type === "net/pong") {}
+
+        	    // We are connecting for the first time.
+                else if(type === "active-bots")
+                {
+                    if(!connected) {
+                        console.log("connected to ogs");
+                        connected = true;
+                        bubble_fn_connected(true);
+                        webSocket.send(JSON.stringify(["authenticate", {"jwt": local_jwt}]));
+                        GameListSubscribe();
+                        webSocket.send(JSON.stringify(["stats/online", {"interval":1800},2]));
+                        webSocket.send(JSON.stringify(["gamelist/query",
+                            {
+                                "list": "live", "sort_by": "rank", "where": {}, "from": 0, "limit": 20, "channel": ""
+                            }, 1]));
+                        AutoMatchList();
+
+                    }
+                }
+
+                else if(type === "seekgraph/global") {
+                    SeekGraphReceived(data);
+                }
+        	    else if(type === "automatch/available/add") {
+                    AutomatchAdd(data);
+                }
+        	    else if(type === "automatch/available/remove") {
+                    AutomatchRemove(data);
+                }
+                else if(type === "gamelist-count") {
+                    bubble_fn_live_count({
+                        "output1": data.live,
+                        'output2': data.correspondence
+                    });
+                }
+                else if(type === 2) {
+                    bubble_fn_online(data);
+                }
+
+                // Returned list of active games
+                else if(type === 1) {
+                    ActiveGames(data);
+                }
+                else if(type === 'active_game') {
+                    // Active game found.
+                // These are the user's currently active games.
+
+                    MyGame(data);
+                }
+
+                else if (type.includes("game/")) {
+
+                    var gameId = type.split('/')[1];
+                    var type_ = type.split('/')[2];
+
+
+                    if (type_ === 'conditional_moves') {
+
+                    } else if(type_ === 'move') { // A move has been played in a game.
+                        console.log('move');
+                        console.log(gameId);
+                        console.log(data);
+
+                        let bubble = {
+                    	    'output1': gameId,
+                            'output2': data.move[0],
+                            'output3': data.move[1],
+                            'output4': data.move_number
+                        };
+                        bubble_fn_move(bubble);
+
+                    } else if (type_ === 'gamedata') {
+
+                    }
+                }
+        	    else if (type === 'notification') {
+                    NotificationEvent(data);
+                }
+        }
+
+        function AutoMatchList() {
+            if (automatchLoaded) return;
+    	    automatchLoaded = true;
+
+            webSocket.send(JSON.stringify(["automatch/list", {}]));
+            webSocket.send(JSON.stringify(["automatch/available/subscribe"]));
+        }
+
+        function GameListSubscribe () {
+            webSocket.send(JSON.stringify(["seek_graph/connect", {'channel': 'global'}]));
+            webSocket.send(JSON.stringify(["gamelist/count/subscribe", {'channel': ''}]));
+
+        }
+
+
+        // A game has started
+        function GameStarted (game) {
+            if(game.black.id === player_id || game.white.id === player_id)
+                    {
+                        // We started a game.
+                    }
+
+            for (var i=0; i<seekingList.length; i++) {
+                var creator_id = seekingList[i].game_id;
+                var black_id = game.black.id;
+                var white_id = game.white.id;
+
+                if(game.game_id === seekingList[i].game_id) {
+                    RemoveFromSeekList(seekingList[i].challenge_id);
+                    return;
+                }
+            }
+        }
+
+        function JoinGames(gameIds) {
+            games = [];
+            for(var i=0; i<gameIds.length; i++) {
+                var game = {
+            	    'id': gameIds[i],
+                    'game_data': {}
+                };
+                games.push(game);
+                webSocket.send(JSON.stringify(["game/connect", {'game_id': gameIds[i], 'chat': false}]));
+            }
+        }
+
+        function SubscribeToGame (game_id) {
+
+            console.log('Subscribing: ' + game_id);
+            webSocket.send(JSON.stringify(["game/connect", {'game_id': game_id, 'chat': false}]));
+        }
+
+
+            // Handle the returned active games list.
+            function ActiveGames(data) {
+                activeGames = data.results;
+                var gameIds = [];
+
+                for(var i=0; i<activeGames.length; i++) {
+                    var game = activeGames[i];
+                    if(game.private) {continue;}
+                    if(game.bot_game) {continue;}
+                    if (game.phase != 'play') {continue;}
+
+                    gameIds.push(game.id.toString());
+                }
+
+                bubble_fn_active_game_ids(gameIds);
+
+            }
+
+        function MyGame(data) {
+            var game = data;
+            if (data.phase == 'finished') {
+                return;
+            }
+            let timeLeft = data.clock_expiration - Date.now();
+            let secondsLeft = timeLeft/1000;
+            if(secondsLeft > 3600) return;
+
+            console.log('My Game Data');
+            console.log(data);
+            bubble_fn_my_game_id(data.id.toString());
+        }
+
+        function NotificationEvent(data) {
+            let type = data.type;
+            let message = data.message;
+            //console.log('Notification: ' + type);
+            //console.log(data);
+
+            if (type === 'gameOfferRejected') {
+                console.log(`Game offer rejected: ${data.id}`);
+                my_challenges = my_challenges.filter(str => !str.includes(data.id));
+
+                let bubble_data_1 = {
+                    'outputlist1': my_challenges
+                };
+                bubble_fn_my_challenges(bubble_data_1);
+
+                let bubble_data_2 = {
+                    'output1': data.game_id,
+                    'output2': data.message,
+                    'output3': data.rejection_details
+                };
+                bubble_fn_challenge_rejected(bubble_data_2);
+            } else if (type === 'gameStarted') {
+                console.log(`Game started`);
+                console.log(data);
+                HandleGameStartedNotification(data);
+            } else if (type === 'challenge') {
+                HandleChallenge(data);
+            } else if (type === "delete") {
+                my_challenges = my_challenges.filter(str => !str.includes(data.id));
+
+                let bubble_data_delete = {
+                    'outputlist1': my_challenges
+                };
+                bubble_fn_my_challenges(bubble_data_delete);
+            }
+        }
+
+        async function HandleGameStartedNotification(data) {
+            RemoveGameFromSeekList(data.game_id);
+
+            let api_url = `https://online-go.com/api/v1`;
+            const response = await fetch(
+                `${api_url}/games/${data.game_id}`
+            );
+            const gameInfo = await response.json();
+
+            if (gameInfo.gamedata.phase === 'play') {
+                let speed = gameInfo.gamedata.time_control.speed;
+
+                if (speed === 'blitz' || speed === 'rapid' || speed === 'live') {
+
+                    console.log("Game Started:", gameInfo);
+                    bubble_fn_game_started(data.game_id);
+                }
+            } else if (gameInfo.gamedata.phase === 'finished') {
+                // Delete the notification.
+                console.log(`Game is finished. Delete game started notification.`);
+                //data.id
+                webSocket.send(JSON.stringify(["notification/delete", { "notification_id": data.id }]));
+            }
+
+            
+        }
+
+        function HandleChallenge(data) {
+
+            // We have a challenge from a player.
+            // Let the user know.
+
+            let challengeString = '';
+
+            // challenge_id
+            // game_id
+            // width (19)
+            // user.username the player who sent the challenge.
+            challengeString += data.challenge_id + '*' +
+                data.game_id + '*' +
+                data.width + '*' +
+                data.user.username + '*' +
+                data.id + ';';
+
+            // user.id the id of the player who sent the challenge.
+            // user.ranking (30) the ranking of the player who sent the challenge.
+            // user.rating (1945) is the Glicko2 rating of the player who sent the challenge.
+            // user.icon_url the image icon of the user who sent the challenge.
+
+            challengeString += data.user.id + '*'
+                + data.user.ranking + '*'
+                + data.user.rating + '*'
+                + data.user.icon_url + ';';
+
+
+            // time_control.system (fischer)
+            // time_control.time_control (fischer)
+            // time_control.initial_time (300)
+            // time_control.time_increment (7)
+
+            if (data.time_control.system === 'fischer') {
+                challengeString += data.time_control.system + '*' +
+                    data.time_control.initial_time + '*' +
+                    data.time_control.time_increment + '*' +
+                    data.time_control.speed + ';';
+            } else {
+                challengeString += data.time_control.system + ';';
+            }
+
+            // handicap
+            // komi
+            // challenger_color (black, white, or automatic)
+            // ranked
+
+            challengeString += data.handicap + '*'
+                + data.komi + '*'
+                + data.challenger_color + '*'
+                + data.ranked;
+
+            my_challenges.push(challengeString);
+
+            let bubble_data_challenge = {
+                'outputlist1': my_challenges
+            };
+
+            bubble_fn_my_challenges(bubble_data_challenge);
+            console.log('My Challenges');
+            console.log(data);
+            console.log(bubble_data_challenge);
+        }
+
+
+        function CustomChallengeCreated(challenge_id, game_id) {
+            challengeWaiting = true;
+            // Send a call to keep the challenge alive as long as the challenge is still waiting.
+            let interval = setInterval(() => {
+                if (!challengeWaiting) {
+                    clearInterval(interval);
+                } else {
+                    webSocket.send(JSON.stringify(["challenge/keepalive",
+                        {
+                            "challenge_id": challenge_id,
+                            "game_id": game_id
+                        }
+                        ]));
+                }
+            }, 750);
+        }
+
+        function CustomChallengeClear() {
+            challengeWaiting = false;
+        }
+
+
+
+    </script>
+</body>

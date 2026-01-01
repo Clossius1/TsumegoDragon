@@ -1,0 +1,45 @@
+﻿<script>
+
+    class TDMove {
+        x;
+        y;
+        c;
+        marks; // List of Mark
+        extra_black_stones;
+        extra_white_stoes;
+        children_moves;
+        parent_move; // Can be blank.
+
+        constructor(_x, _y, _c, _marks, e_black, e_white, children, parent) {
+
+            if (_marks === undefined) _marks = [];
+            if (e_black === undefined) e_black = [];
+            if (e_white === undefined) e_white = [];
+            if (children === undefined) children = [];
+
+            this.x = _x;
+            this.y = _y;
+            this.c = _c;
+            this.marks = _marks;
+            this.extra_black_stones = e_black;
+            this.extra_white_stoes = e_white;
+            this.children_moves = children;
+            this.parent_move = parent;
+        }
+    }
+
+    class TDMark {
+        x;
+        y;
+        c;
+        type;
+
+        constructor(_x, _y, _c, _type) {
+            this.x = _x;
+            this.y = _y;
+            this.c = _c;
+            this.type = _type;
+        }
+    }
+
+</script>

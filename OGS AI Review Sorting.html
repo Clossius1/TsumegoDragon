@@ -1,0 +1,436 @@
+﻿<script>
+    ai_strength = 0;
+    allKeys = {};
+    reviewScores = [];
+    reviewScoreChanges = [];
+    scoreChanges = [];
+    winRateChanges = [];
+    game_data = null;
+    reviewInProgress = false;
+    gradeType2 = {};
+
+    function ReviewGetScores() { return reviewScores; }
+
+    function ReviewGetScoreChanges() { return reviewScoreChanges; }
+
+    function GetMovesData() { return moves; }
+
+    function GetCurrentGameIdFromUrl() {
+        const params = new URLSearchParams(window.location.search);
+        const gameId = Number(params.get("game_id"));
+
+        return Number.isFinite(gameId) ? gameId : null;
+    }
+
+    function ReviewMoveIndexChanged(index) {
+        let data = allKeys[`move-${index}`];
+        if (data === undefined) return;       
+        let branches = data.branches;
+
+        let stringBranches = [];
+        for (let i = 0; i < branches.length; i++) {
+            if (i >= 5) continue;
+            stringBranches.push(GetStringForBubble(branches[i]));
+        }
+
+        bubble_fn_test_branches(stringBranches);
+    }
+
+    function GetStringForBubble(branch) {
+        let moveString = '';
+
+        for (let i = 0; i < branch.moves.length; i++) {
+            let move = branch.moves[i];
+            moveString += `-${move.x}:${move.y}`;
+        }
+
+        let moveInfo = `${branch.win_rate},${branch.score},${branch.visits}`;
+
+        return `${moveString}~${moveInfo}`;
+    }
+
+    async function SortAiReviewData(data) {
+
+        if (reviewInProgress) return;
+        reviewInProgress = true;
+
+        try {
+            var scores = data.metadata.scores;
+            var winRates = data.metadata.win_rates;
+            var moveNum = [];
+            ai_strength = data.metadata.strength;
+            gradeType2 = new GRADETYPE2(data.metadata.game_state.width,
+                data.metadata.game_state.handicap, ai_strength);
+            console.log(data);
+            data = AddScoreChangeToMoves(data);
+            data = AddWinRateChangeToMoves(data);
+
+            let game_id = GetCurrentGameIdFromUrl();
+            const gameData = await fetchOgsGame(game_id);
+
+            GetAiMoves(data);
+            console.log("Game data:", gameData);
+            game_data = gameData;
+            GetMoveTimes(gameData.gamedata.moves);
+
+            let moves = [];
+            for (var i = 0; i < scores.length; i++) {
+                let score = scores[i];
+                let winRate = winRates[i];
+                let moveKey = "move-" + i;
+                let previous_move = undefined;
+                let prev_score = 0;
+                let prev_win_rate = 0;
+
+                if (i > 0) {
+                    previous_move = data[`move-${i - 1}`];
+                    prev_score = scores[i - 1];
+                    prev_win_rate = winRates[i - 1];
+
+                    if (!previous_move) {
+                        previous_move = moves[i - 1];
+                    }
+                }
+                if (data[moveKey]) {
+                    score = data[moveKey].score;
+                    scores[i] = score;
+                    winRate = data[moveKey].win_rate;
+                    winRates[i] = winRate;
+                    allKeys[moveKey] = data[moveKey];
+
+                    if (i === 0) {
+                        data[moveKey].score_change = 0;
+                        data[moveKey].win_rate_change = 0;
+                    } else {
+                        data[moveKey].score_change = score - scores[i - 1];
+                        data[moveKey].win_rate_change = winRate - winRates[i - 1];
+                    }
+
+                }
+
+                let move = {
+                    "score": score,
+                    "win_rate": winRate,
+                    "move_number": i,
+                    "score_change": score - prev_score,
+                    "win_rate_change": winRate - prev_win_rate
+                };
+
+                if (i === 0) {
+                    move.score_change = 0;
+                    move.win_rate_change = 0;
+                }
+
+                if (!data[moveKey]) data[moveKey] = move;
+
+                if (!data[moveKey].move && data[moveKey].move_number > 0) {
+                    if (!gameData?.gamedata?.moves?.[data[moveKey].move_number - 1]) {
+                        console.log(`ERROR no gamedata move at ${data[moveKey].move_number}`);
+                    }
+                    else {
+                        let move_num = data[moveKey].move_number;
+                        let _move = gameData.gamedata.moves[move_num - 1];
+                        let moveData = { 'x': _move[0], 'y': _move[1] };
+                        data[moveKey].move = moveData;
+                    }
+                }
+
+                gradeType2.SetGradeType2(data[moveKey],
+                    previous_move,
+                    data.metadata.strength,
+                    scores.length);
+
+                moves.push(move);
+
+                moveNum.push(i.toString());
+                scoreChanges.push(moves[i].score_change);
+                winRateChanges.push(moves[i].win_rate_change);
+            }
+
+            console.log('black');
+            console.log(gradeType2.blackGrades);
+            console.log('white');
+            console.log(gradeType2.whiteGrades);
+            gradeType2.SendBubbleTheData();
+
+            //drawGraph('lineGraph', scores);
+            reviewScoreChanges = scoreChanges;
+            reviewScores = scores;
+
+            var bubbleData = {
+                "outputlist1": scores,
+                "outputlist2": moveNum,
+                "outputlist3": scoreChanges
+            };
+            bubble_fn_scores(bubbleData);
+
+            bubbleData = {
+                "outputlist1": winRates,
+                "outputlist2": winRateChanges
+            };
+            bubble_fn_win_rates(bubbleData);
+
+            console.log(`Checking accuracy`);
+            console.log(data);
+            CheckAccuracy(data, moves);
+        } finally {
+            reviewInProgress = false;
+        }
+    }
+
+    function AddScoreChangeToMoves (data) {
+        for (let i=0; i<data.metadata.scores.length; i++) {
+
+            let key = "move-" + i;
+            let change = 0;
+
+            if(data[key] === undefined) {
+                //console.log("ERROR: undefined data key '" + key + "'");
+                continue;
+            }
+            if(i > 0) {
+
+                let key2 = "move-" + (i-1);
+
+                if(data[key2] === undefined) {
+            	    //console.log("ERROR: undefined data key2 '" + key2 + "'");
+                    continue;
+        	    }
+
+                change = data[key].score - data[key2].score;
+            }
+
+            data[key].score_change = change;
+        }
+
+        return data;
+    }
+
+    function AddWinRateChangeToMoves (data) {
+        for (var i = 0; i < data.metadata.scores.length; i++) {
+
+            var key = "move-" + i;
+            var change = 0;
+
+            if (data[key] === undefined) {
+                //console.log("ERROR: undefined data key '" + key + "'");
+                continue;
+            }
+
+            if (i > 0) {
+                var key2 = "move-" + (i - 1);
+
+                if (data[key2] === undefined) {
+                    //console.log("ERROR: undefined data key2 '" + key2 + "'");
+                    continue;
+                }
+
+                change = data[key].win_rate - data[key2].win_rate;
+            }
+            data[key].win_rate_change = change;
+        }
+        return data;
+    }
+
+    async function fetchOgsGame(gameId) {
+        try {
+            const url = `https://online-go.com/api/v1/games/${gameId}`;
+
+            // Make the GET request
+            const response = await fetch(url, {
+                method: "GET",
+                headers: {
+                    "Accept": "application/json"
+                }
+            });
+
+            // Check for HTTP errors
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+
+            // Parse and return JSON
+            const data = await response.json();
+
+
+
+            return data;
+        } catch (error) {
+            console.error("Error fetching OGS game data:", error);
+            throw error;
+        }
+    }
+
+    // Get the time spent on each move.
+    function GetMoveTimes (moves)
+    {
+        var times = [];
+        var oddTimes = [];
+        var evenTimes = [];
+        var num = 0;
+        var oddMoveNum = [];
+        var evenMoveNum = [];
+
+        for (var i=0; i<moves.length; i++) {
+
+            var time = moves[i][2];
+            time = time/1000; // Convert milaseconds into seconds.
+            var moveNum = i+1;
+
+            if(num === 0) {
+                times.push(time);
+                oddTimes.push(time);
+                oddMoveNum.push(moveNum.toString());
+                num = 1;
+            } else {
+                times.push(time * (-1)); // Inverted color's time
+                evenTimes.push(time);
+                evenMoveNum.push(moveNum.toString());
+                num = 0;
+            }
+        }
+
+        const average = arr =>
+            arr.length ? arr.reduce((sum, v) => sum + v, 0) / arr.length : 0;
+
+        const odd_player_average = average(oddTimes);
+        const even_player_average = average(evenTimes);
+
+        var bubbleData = {
+            "outputlist1": oddMoveNum,
+            "outputlist2": oddTimes,
+            "outputlist3": evenMoveNum,
+            "outputlist4": evenTimes
+        };
+
+        let bubble_average_times = {
+            'output1': odd_player_average,
+            'output2': even_player_average
+        }
+        console.log(odd_player_average);
+        bubble_fn_move_times(bubbleData);
+        bubble_fn_times(times);
+        bubble_fn_average_times(bubble_average_times);
+
+        return times;
+    }
+
+    function GetAiMoves(data)
+    {
+        let aiMoves = [];
+        let aiBranches = [];
+        let ai_move_branches = [];
+
+        for (let i=0; i<data.metadata.scores.length; i++)
+        {
+            let key = `move-${i}`;
+            let move = '';
+            move = i + ':' + -1 + ':' + -1;
+
+            if(data[key] === undefined) {
+                aiMoves.push(move);
+                continue;
+            }
+
+            if(data[key].branches[0].moves.length == 0) {
+            	aiMoves.push(move);
+                continue;
+            }
+
+            let ai_move_data = {
+                "branches": data[key].branches,
+                "move": data[key].move,
+                "move_number": data[key].move_number,
+                "score": data[key].score,
+                "win_rate": data[key].win_rate
+            };
+
+            let move_branches = ConvertAiMoveDataToBubble(key, ai_move_data);
+            ai_move_branches.push(move_branches);
+
+            let ai_move = data[key].branches[0].moves[0];
+
+            move = i + ':' + ai_move.x + ':' + ai_move.y;
+            aiMoves.push(move);
+
+            let branch = i + ';' + GetAiBranch(data[key].branches[0]);
+            aiBranches.push(branch);
+        }
+
+        bubble_fn_ai_moves(aiMoves);
+        bubble_fn_ai_branches(aiBranches);
+        bubble_fn_ai_move_branches(ai_move_branches);
+    }
+
+    // Everytime we update the move number.
+    // Filter the branches and convert a branch into
+    // bubble data and send it to bubble.
+    // Don't run unless the time since last run
+    // > 100ms.
+
+    function ConvertAiMoveDataToBubble(key, ai_move_data) {
+        let branches_string = GetBranchStrings(ai_move_data.branches);
+
+        let bubble_string = `Key.${key}~
+        move_number.${ai_move_data.move_number}~
+        score.${ai_move_data.score}~
+        win_rate.${ai_move_data.win_rate}~
+        branches.${branches_string}`;
+
+        return bubble_string;
+    }
+
+    function GetBranchStrings(branches) {
+        let branches_string = '';
+
+        for (let i = 0; i < branches.length; i++) {
+            if (branches[i].visits < ai_strength * 0.1 && i > 0) continue;
+            let branch_string = GetBranchString(branches[i]);
+            branches_string = `${branches_string};${branch_string}`;
+        }
+
+        return branches_string;
+    }
+
+    function GetBranchString(branch) {
+        let branch_string = '';
+        let moves_string = GetBranchMovesString(branch.moves);
+
+        branch_string = `win_rate.${branch.win_rate}*
+        score.${branch.score}*
+        visits.${branch.visits}*
+        moves.${moves_string}`;
+
+        return branch_string;
+    }
+
+    function GetBranchMovesString(moves) {
+        let moves_string = '';
+
+        for (let i = 0; i < moves.length; i++) {
+            let move = moves[i];
+            moves_string = `${moves_string}-${move.x}:${move.y}`;
+        }
+
+        return moves_string;
+    }
+
+    function GetAiBranch(currentBranch)
+    {
+    	let branch = '';
+        if(currentBranch.moves == undefined) return branch;
+        let review_moves = currentBranch.moves;
+        let score = currentBranch.score;
+        branch = branch + score + ';';
+
+        for (let i = 0; i < review_moves.length; i++)
+        {
+        	if(i > 0) {branch = branch + ':';}
+
+            branch = branch + review_moves[i].x + '-' + review_moves[i].y;
+        }
+
+        return branch;
+    }
+
+</script>

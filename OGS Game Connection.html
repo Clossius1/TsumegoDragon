@@ -1,0 +1,425 @@
+﻿<body>
+    
+    <script>
+
+        console.log('OGS Connection Script Started');
+
+        let webSocket;
+        let local_jwt;
+        let request_id = 0;
+        let game_id;
+        let player_id;
+        let last_latency = 0;
+        let last_drift = 0;
+        let clock;
+        let connected = false;
+        let games;
+        let activeGames = [];
+        let callbacks = [];
+        let ogsGame;
+        let accessToken = localStorage.getItem("access_token");
+        if (accessToken !== null) accessToken = accessToken.replace(/"/g, '');
+        let chat_lines = {};
+        let chat_greeting = 'Hello, have a good game!';
+        let chat_finish = 'Thanks for the game!';
+        let greetingSent = false;
+        let chatFinishedSent = false;
+
+        loadOGS();
+
+        // Connect to OGS
+        function loadOGS() {
+
+            console.log(`Connecting to OGS...`);
+            webSocket = new WebSocket('wss://online-go.com');
+
+            SubscribeToMessages(messageCallback, 'connection script');
+
+            webSocket.onopen = (event) => {
+
+                console.log(`Connected to the websocket: ${Date.now()}`);
+                setInterval(() => {
+                    const now = Date.now();
+                    const pingData = {
+                        "client": now,
+                        "drift": this.last_drift,
+                        "latency": this.last_latency
+                };
+
+                    webSocket.send(JSON.stringify(["net/ping", pingData]));
+                    //bubble_fn_ping(0);
+                }, 10000);
+
+                webSocket.onmessage = (event) => {
+                    const json = JSON.parse(event.data);
+                    OnMessage(json[0], json[1]);
+                };
+            }
+
+            webSocket.onclose = (event) => {
+                console.log(`Event Data`);
+                console.log(event.data);
+                if (!this.ogsGame) {
+                    console.log(`ERROR: ogsGame is not defined.`);
+                    return;
+                } else if (!this.ogsGame?.phase) {
+                    console.log(`ERROR: ogsGame.Phase is not defined.`);
+                    return;
+                }
+                if (this.ogsGame.phase != 'play') return;
+                alert('Connection Lost');
+            }
+        }
+
+        function waitForGoban() {
+            return new Promise((resolve) => {
+                const interval = setInterval(() => {
+                    if (typeof goban !== 'undefined' && goban !== null) {
+                        clearInterval(interval);
+                        resolve(goban);
+                    }
+                }, 50); // check every 50ms
+            });
+        }
+
+        function ConfigIsLoaded(jwt, new_player_id) {
+            player_id = new_player_id;
+            local_jwt = jwt;
+            webSocket.send(JSON.stringify(["authenticate", { "jwt": local_jwt }]));
+            SubscribeToChat(this.ogsGame.game_id);
+        }
+
+        function SubscribeToMessages(callback, name) {
+            callbacks.push(callback);
+            console.log(name + ' subscribed to messages');
+            //console.log(callbacks.length);
+        }
+
+        function UnsubscribeFromMessages(callback) {
+            callbacks.remove(callback);
+        }
+
+        function OnMessage(type, data) {
+            let log = "Log: " + type + ": " + JSON.stringify(data);
+
+            for (var i = 0; i < callbacks.length; i++) {
+                let callback = callbacks[i];
+                if (callback === undefined) {
+                    console.log('ERROR: Empty callback.');
+                    return;
+                }
+                callback(type, data);
+            }
+        }
+
+        function messageCallback(type, data) {
+            if (type === "net/pong") {
+                HandlePong(data);
+                //bubble_fn_pong(1);
+            }
+
+            // Connected
+            else if (type === "active-bots") {
+                if (!connected) {
+                    console.log("connected to ogs");
+
+                    console.log(`Connected & Subscribing to game.`);
+                    const params = new URLSearchParams(window.location.search);
+                    const game_id_from_url = params.get("game_id");
+
+                    waitForGoban().then((gobanInstance) => {
+                        console.log("Goban is ready!", gobanInstance);
+                        // Initialize the next HTML block or run your code here
+                        SubscribeToGame(Number(game_id_from_url));
+                    });
+
+
+
+
+                    connected = true;
+                    bubble_fn_connected(true);
+
+                }
+
+            }
+            else if (type === 2) {
+                bubble_fn_online(data);
+            }
+
+            else if (type === 'user/jwt') {
+                // We are authenticated.
+                console.log('We are authenticated.');
+                SubscribeToChat(this.game_id);
+            }
+
+            // Move played
+            else if (type.includes("game/")) {
+                this.ogsGame.GameMessage(type, data);
+
+                if (type.includes("/chat")) {
+                    // This is a chat line in a game.
+                    let temp_game_id = type.split('/')[1];
+
+                    if (!chat_lines[temp_game_id]) {
+                        chat_lines[temp_game_id] = [];
+                    }
+
+                    chat_lines[`${temp_game_id}`].push(data.line);
+                    console.log(`Chat Line: Game: ${temp_game_id} User: ${data.line.username} Message: ${data.line.body}`);
+                }
+
+                else if (type === `game/${this.ogsGame.game_id}/data`) {
+                    console.log(`Game finished: ${this.ogsGame.game_id}`);
+                    if (data.phase != 'finished') return;
+                    if (!this.chatFinishedSent) {
+                        this.chatFinishedSent = true;
+                        SendChatMessageToGame(this.ogsGame.game_id, chat_finish);
+                    }
+                }
+            }
+
+            // Notifcation event. Server told us something.
+            else if (type === 'notification') {
+                NotificationEvent(data);
+            }
+
+            else if (type === 'chat-join') {
+                ChatJoined(data);
+            }
+        }
+
+        function HandlePong(data) {
+            const now = Date.now();
+            const clientSent = data.client;
+            const serverTime = data.server;
+
+            const roundTrip = now - clientSent;
+            this.last_latency = roundTrip / 2;
+            this.last_drift = serverTime - (clientSent + this.last_latency);
+        }
+
+        function ChatJoined(data) {
+            console.log(`Chat joined: ${data.channel}`);
+
+            if (data.users[0] === undefined || data.users[1] === undefined) return;
+            // Send a greeting when you join the chat on the first or second move
+            // if you are a player in the game.
+            if (data.users[0].id === player_id || data.users[1].id === player_id) {
+                // Check for move number and send greeting.
+                console.log('This chat is our game.');
+                let moveNum = this.ogsGame.game_api_data.gamedata.moves.length;
+                if (moveNum <= 1) {
+                    if (greetingSent) return;
+                    greetingSent = true;
+
+                    // Send greeting.
+                    console.log('Sending greeting.');
+                    SendChatMessageToGame(Number(data.channel.split('-')[1]), chat_greeting);
+                }
+            }
+        }
+
+        function SendChatMessageToGame(tempGameId, message) {
+            let moveNum = this.ogsGame.game_api_data.gamedata.moves.length;
+
+            const temp_data = {
+                "body": message,
+                "type": 'main',
+                "game_id": tempGameId,
+                "move_number": moveNum
+            };
+            webSocket.send(JSON.stringify(["game/chat", temp_data]));
+        }
+
+        function SendLatency(game_latency, game_id) {
+            const temp_data = {
+                "game_id": game_id,
+                "latency": game_latency
+            };
+            webSocket.send(JSON.stringify(["game/latency", temp_data]));
+        }
+
+        // Get notification events and send them to handlers.
+        function NotificationEvent(data) {
+            let type = data.type;
+            let message = data.message;
+            //console.log('Notification: ' + type);
+            //console.log(data);
+
+            if (type === 'gameOfferRejected') {
+                let bubble_data = {
+                    'output1': data.game_id,
+                    'output2': message
+                };
+                bubble_fn_challenge_rejected(bubble_data);
+            } else if (type === 'gameStarted') {
+                if (data.game_id !== game_id) return;
+                bubble_fn_game_started(data.game_id);
+            } else if (type === 'gameResumedFromStoneRemoval') {
+                if (data.game_id !== game_id) return;
+                bubble_fn_game_resumed(data.game_id);
+            }
+        }
+
+        function GameResumed() {
+            console.log('Game Resumed');
+        }
+
+        async function GetConfigAPICall() {
+
+            console.log('Getting Config');
+            const res = await fetch("https://online-go.com/api/v1/ui/config", {
+                headers: {
+                    "Authorization": "Bearer " + accessToken,
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            const data = await res.json();
+            console.log('We got the local config.');
+            console.log(data);
+            this.ogsGame.SetPlayerId(data.user.id);
+            ConfigIsLoaded(data.user_jwt, data.user.id);
+
+        }
+
+        function ResumeGameFromPause(gameId) {
+            const data = {
+                "auth": accessToken,
+                "game_id": gameId,
+                "player_id": player_id,
+            };
+            webSocket.send(JSON.stringify(["game/resume", data]));
+        }
+
+        function SubscribeToChat(game_id) {
+            webSocket.send(JSON.stringify(["chat/join", { 'channel': `game-${game_id}` }]));
+        }
+
+        // Play a move in the game if you are the player.
+        // Outdated function
+        // TODO: Remove this function.
+        function PostOgsMove(game_id, move, main_time_left) {
+            let timed_out = false;
+            if (main_time_left <= 0) { timed_out = true; }
+            const data = {
+                "auth": accessToken,
+                "game_id": game_id,
+                "player_id": player_id,
+                "move": move,
+                "clock": {
+                    "main_time": main_time_left,
+                    "timed_out": timed_out
+                }
+            };
+
+            webSocket.send(JSON.stringify(["game/move", data, 2]));
+        }
+
+        // main_time_left is a variable for testing.
+        // Currently we are not using it until we figure out
+        // if we need it.
+        function PlayOgsMoveSimple(game_id, move, main_time_left) {
+
+            if (move === '..') {
+                this.ogsGame.PassTurn();
+                return;
+            }
+
+            let timed_out = false;
+            if (main_time_left <= 0) { timed_out = true; }
+
+            const data = {
+                "game_id": Number(game_id),
+                "move": move,
+                "clock": {
+                    "main_time": main_time_left,
+                    "timed_out": timed_out
+                }
+            };
+            webSocket.send(JSON.stringify(["game/move", data]));
+        }
+
+        function PassTurnOgs(game_id) {
+
+            const data = {
+                "game_id": game_id,
+                "move": ".."
+            };
+            webSocket.send(JSON.stringify(["game/move", data]));
+        }
+
+        function ResignOgsMove(game_id) {
+            const data = {
+                "game_id": game_id
+            };
+            webSocket.send(JSON.stringify(["game/resign", data]));
+        }
+
+        function CancelOgsGame(game_id) {
+            const data = {
+                "game_id": game_id
+            };
+            webSocket.send(JSON.stringify(["game/cancel", data]));
+        }
+
+        function SubscribeToGame(game_id) {
+            this.ogsGame = new OGSG(game_id);
+            this.ogsGame.GetGameAPICall(goban);
+
+            console.log('Subscribing: ' + game_id);
+            webSocket.send(JSON.stringify(["game/connect", { 'game_id': game_id, 'chat': true }]));
+            webSocket.send(JSON.stringify(["ui-pushes/subscribe", { 'channel': `game-${game_id}` }]));
+            bubble_fn_subscribed_to_game(game_id);
+
+        }
+
+        function AcceptBoardState(game_id, stones) {
+            console.log('Accept Board State.');
+            let removedStones = '';
+            if (stones != null) { removedStones = stones; }
+            webSocket.send(JSON.stringify([
+                "game/removed_stones/accept", {
+                    "auth": accessToken,
+                    "game_id": game_id,
+                    "player_id": player_id,
+                    "stones": removedStones,
+                    "strict_seki_mode": false
+                }
+            ]));
+        }
+
+        function GameBoardClicked(goban, x, y) {
+            console.log('OGS Game Connection Go Board Clicked.');
+            this.ogsGame.BoardClicked(goban, x, y);
+        }
+
+        function GetCurrentOGSGame() {
+            return this.ogsGame;
+        }
+
+        function SetRemainingTime(black_time_expire, white_time_expire) {
+            this.ogsGame.black_time_expire = black_time_expire;
+            this.ogsGame.white_time_expire = white_time_expire;
+        }
+
+        function SetTimerSound(sound) {
+            if (!this.ogsGame) {
+                console.log(`ERROR: Cannot set timer sound. OGS Game is undefined.`);
+                return;
+            }
+
+            this.ogsGame.game_clock.SetTimerSound(sound);
+        }
+
+        function TimeUserOut(gameId) {
+            const data = {
+                "auth": accessToken,
+                "game_id": gameId,
+                "player_id": player_id,
+            };
+            webSocket.send(JSON.stringify(["game/timed_out", data]));
+        }
+
+    </script>
+</body>

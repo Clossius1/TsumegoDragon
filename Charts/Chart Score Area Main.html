@@ -1,0 +1,84 @@
+﻿<div id="line_chart_score_main" style="width: 100%; height: 300px;"></div>
+
+<script>let line_chart_score_main;
+
+    /* ============================================================
+       SCORE LINE + AREA CHART (USING TD_Chart)
+       ============================================================ */
+    function CreateMainScoreLineChart(
+        title = '',
+        scores = [],
+        x_data = [],
+        x_type = 'category',
+        y_names = ['Score'],
+        y_types = ['value'],
+        series_names = ['#444444', 'White', 'Score'],
+        series_data = [],   // [positive[], negative[], scores[]]
+        dark_theme = 'dark'
+    ) {
+        line_chart_score_main = new TD_Chart('line_chart_score_main', dark_theme);
+
+        // 1️⃣ Create base chart via class
+        line_chart_score_main.CreateLineAreaChart(
+            title,
+            x_data,
+            x_type,
+            y_names,
+            y_types,
+            series_names,
+            series_data,
+            ['#000000', '#ffffff', 'red']
+        );
+
+        // 2️⃣ Compute symmetric Y range
+        let maxAbs = 0;
+        for (let i = 0; i < scores.length; i++) {
+            maxAbs = Math.max(maxAbs, Math.abs(scores[i]));
+        }
+
+        // 3️⃣ Patch series + axis behavior
+        const option = line_chart_score_main.chart.getOption();
+
+        // Y-axis symmetry
+        option.yAxis[0].min = -maxAbs;
+        option.yAxis[0].max = maxAbs;
+
+        // Positive area (black)
+        option.series[0].stack = 'area';
+        option.series[0].lineStyle = { opacity: 0 };
+        option.series[0].areaStyle = {
+            color: '#444444',
+            opacity: 1.0
+        };
+
+        // Negative area (white)
+        option.series[1].stack = 'area';
+        option.series[1].lineStyle = { opacity: 0 };
+        option.series[1].areaStyle = {
+            color: 'white',
+            opacity: 0.6
+        };
+
+        // Red score line (on top, no area)
+        option.series[2].stack = null;
+        option.series[2].areaStyle = null;
+        option.series[2].lineStyle = {
+            color: 'red',
+            width: 2
+        };
+
+        option.legend = null;
+
+        line_chart_score_main.chart.setOption(option, false);
+    }
+
+    /* ============================================================
+       EXTERNAL MOVE LINE API
+       ============================================================ */
+    function MainScoreChartMoveLine(index) {
+        if (!line_chart_score_main) {
+            console.log('Score chart not initialized');
+            return;
+        }
+        line_chart_score_main.DrawVerticalLineAtIndex(index);
+    }</script>

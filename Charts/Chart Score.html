@@ -1,0 +1,121 @@
+﻿<div id="area_chart" style="width: 100%; height: 400px;"></div>
+
+<script>
+    let areaChart;
+    let area_max_score = 0;
+
+    function CreateAreaChart(scores) {
+        const moves = [];
+        area_max_score = 0;
+
+        for (let i = 0; i < scores.length; i++) {
+            moves.push(i + 1);
+            area_max_score = Math.max(area_max_score, Math.abs(scores[i]));
+        }
+
+        // Split scores into positive and negative areas
+        const positive = scores.map(v => (v > 0 ? v : 0));
+        const negative = scores.map(v => (v < 0 ? v : 0));
+
+        const dom = document.getElementById('area_chart');
+        areaChart = echarts.getInstanceByDom(dom) || echarts.init(dom, 'dark');
+
+        const option = {
+            title: { text: 'Score Area' },
+            tooltip: { trigger: 'axis' },
+            xAxis: {
+                type: 'category',
+                data: moves,
+                axisLine: { show: false }
+            },
+            yAxis: {
+                type: 'value',
+                min: -area_max_score,
+                max: area_max_score,
+                axisLine: { show: false }
+            },
+            series: [
+                {
+                    // Positive area (black)
+                    type: 'line',
+                    data: positive,
+                    smooth: true,
+                    symbol: 'none',
+                    stack: 'area',
+                    lineStyle: { opacity: 0 },
+                    areaStyle: {
+                        color: 'black',
+                        opacity: 0.6
+                    },
+                    markLine: {
+
+                    }
+                },
+                {
+                    // Negative area (white)
+                    type: 'line',
+                    data: negative,
+                    smooth: true,
+                    symbol: 'none',
+                    stack: 'area',
+                    lineStyle: { opacity: 0 },
+                    areaStyle: {
+                        color: 'white',
+                        opacity: 0.6
+                    }
+                },
+                {
+                    // Red score line (on top)
+                    type: 'line',
+                    data: scores,
+                    smooth: true,
+                    symbol: 'none',
+                    lineStyle: {
+                        color: 'red',
+                        width: 2
+                    }
+                }
+            ]
+        };
+
+        areaChart.setOption(option, true);
+        drawAreaMoveLine(15);
+    }
+
+    function drawAreaMoveLine(index) {
+        if (!areaChart) return;
+
+        const option = areaChart.getOption();
+        const xValue = option.xAxis[0].data[index];
+        if (xValue === undefined) return;
+
+        option.series.forEach(s => {
+            s.markLine = { data: [] };
+        });
+
+        option.series[0].markLine = {
+            symbol: 'none',
+            silent: true,
+            animation: false,
+            lineStyle: {
+                color: '#4da3ff', // 🔵 blue
+                width: 2
+            },
+            label: {
+                show: true,
+                position: 'end',
+                formatter: xValue,
+                color: '#4da3ff',
+                fontWeight: 'bold'
+            },
+            data: [
+                [
+                    { xAxis: index, yAxisIndex: 'all' }
+                ]
+            ]
+        };
+
+        areaChart.setOption(option, false);
+        drawVerticalLineAtIndex(0, areaChart, 'area');
+    }
+</script>

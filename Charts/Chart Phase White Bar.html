@@ -1,0 +1,58 @@
+﻿<div id="grade_bar_white_phase_chart" style="width: 100%; height: 400px;"></div>
+
+<script>
+    // Using echarts
+    function CreatePhaseGradeWhiteBarChart(phase_names) {
+
+        let grade_bar_chart = new TD_Chart('grade_bar_white_phase_chart', 'light');
+
+        let labelOption = {
+            show: true,
+            position: 'top',
+            distance: 15
+        };
+
+        let data = [
+            {
+                value: gradeType2.whiteGrades.opening_grade,
+                label: labelOption
+            },
+            {
+                value: gradeType2.whiteGrades.early_mid_game_grade,
+                label: labelOption
+            },
+            {
+                value: gradeType2.whiteGrades.late_mid_game_grade,
+                label: labelOption
+            },
+            {
+                value: gradeType2.whiteGrades.end_game_grade,
+                label: labelOption
+            },
+        ];
+
+        let option = {
+            xAxis: {
+                type: 'category',
+                data: phase_names
+            },
+            yAxis: {
+                type: 'value',
+                min: 0,
+                max: 100
+            },
+            series: [
+                {
+                    type: 'bar',
+                    data: data,
+                    label: {
+                        show: true,
+                        verticalAlign: 'top',
+                    }
+                }
+            ]
+        };
+        grade_bar_chart.chart.setOption(option);
+    }
+
+</script>

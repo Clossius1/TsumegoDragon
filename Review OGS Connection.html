@@ -1,0 +1,166 @@
+﻿<script>
+	var webSocket;
+    var aiWebSocket;
+    var local_jwt;
+    var game_id;
+    var player_id;
+    var local_uuid;
+    var moveTimeSpentList = [];
+    var engine = "";
+
+
+	function loadOGS (jwt, new_player_id) {
+
+        player_id = new_player_id;
+    	webSocket = new WebSocket('wss://online-go.com');
+        AiWebsocketConnect(jwt);
+
+
+    	webSocket.onopen = (event) => {
+
+            setInterval(() => {
+                webSocket.send('["net/ping",{}]');
+            }, 5000);
+
+            // Received a message from the server.
+            webSocket.onmessage = (event) => {
+                const json = JSON.parse(event.data);
+                //console.log(json[0]);
+
+                if(json[0] === "net/pong") {return;}
+
+                // Connected successfully
+                else if(json[0] === "active-bots")
+                {
+                    console.log("connected to ogs");
+                    webSocket.send(JSON.stringify(["authenticate", {"jwt": jwt}]));
+                    local_jwt = jwt;
+
+                    bubble_fn_connected();
+                }
+
+                else if(json[0] === "game/" + game_id + "/gamedata") {
+                    	console.log("Game Data");
+                        console.log(json[1]);
+
+                    	if(moveTimeSpentList.length < 1) {
+                            moveTimeSpentList = GetMoveTimes(json[1].moves);
+                        }
+                    }
+
+                // Notification
+                else if (json[0] === "notification") {
+
+                    var message = json[1].message;
+
+
+                    if (json[1].type === "aiReviewDone") {
+                        console.log("AI Review Done");
+                    	console.log(json[1]);
+                    }
+
+                }
+
+                // Disconnected from the game
+                else if (json[1] === "game/disconnect") {
+                    alert("Disconnected from the game.");
+                }
+
+
+
+            };
+
+
+
+    	};
+    }
+
+    function AiWebsocketConnect(jwt) {
+        aiWebSocket = new WebSocket('wss://ai.online-go.com');
+
+    	aiWebSocket.onopen = (event) => {
+            aiWebSocket.send(JSON.stringify(["authenticate", {"jwt": jwt}]));
+
+
+            bubble_fn_ai_connected();
+
+            setInterval(() => {
+                aiWebSocket.send('["net/ping",{}]');
+            }, 5000);
+
+            aiWebSocket.onmessage = (event) => {
+                const json = JSON.parse(event.data);
+
+                if(json[0] === "net/pong") {return;}
+
+                else if (json[0] === local_uuid) {
+                    console.log("AI Review");
+                    console.log(json[1]);
+                    SortAiReviewData(json[1]);
+
+                    if(engine === "") {
+                            engine = json[1].metadata.engine;
+                            engine = engine + "-" + json[1].metadata.network_size;
+
+                            bubble_fn_engine(engine);
+                     }
+                }
+
+    		};
+        }
+
+    }
+
+    function LoadOgsGame (id)
+    {
+        game_id = id;
+        latency = 0;
+
+        console.log("joining a game room: " + id);
+        webSocket.send(JSON.stringify(["game/connect", {"game_id": game_id,
+                                                        "chat" : false
+                                                    }]));
+
+    }
+
+    function LoadAiReview (game_id, uuid, aiReviewId) {
+        local_uuid = uuid;
+        aiWebSocket.send(JSON.stringify(["ai-review-connect",
+                                         {
+                                             "game_id": game_id,
+                                           	 "uuid":uuid,
+                                             "ai-review-id": aiReviewId
+                                          }]));
+    }
+
+    function PostAiReview(game_id) {
+        console.log("https://online-go.com/api/v1/games/" + game_id + "/ai_reviews");
+    }
+
+    async function RequestAiReviewWithToken(gameId, accessToken) {
+        const url = `https://online-go.com/api/v1/games/${gameId}/ai_reviews`;
+
+        let bodyData = {
+            "engine": "katago",
+            "type": "full"
+        };
+
+        const response = await fetch(url, {
+            method: "POST",
+            headers: {
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${accessToken}`
+            },
+            body: JSON.stringify(bodyData), // ← absolutely required
+        });
+
+        const data = await response.json();
+        console.log("AI Review Response:", data);
+        return data;
+    }
+
+
+
+
+</script>

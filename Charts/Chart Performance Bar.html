@@ -1,0 +1,96 @@
+﻿<div id="grade_bar_chart" style="width: 100%; height: 400px;"></div>
+
+<script>
+    let grade_bar_chart;
+    function CreateGradePerformanceBarChart(black_string, white_string, handicap) {
+
+        let names = [black_string, white_string];
+
+        grade_bar_chart = new TD_Chart('grade_bar_chart', 'dark');
+
+        let labelOption = {
+            show: true,
+            position: 'top',
+            distance: 15
+        };
+
+        let dataP1 = [
+            {
+                value: p1Brilliant.length + p1Best.length,
+                label: labelOption
+            },
+            {
+                value: p1Excellent.length,
+                label: labelOption
+            },
+            {
+                value: p1Good.length,
+                label: labelOption
+            },
+            {
+                value: p1Inaccuracy.length,
+                label: labelOption
+            },
+            {
+                value: p1Mistake.length,
+                label: labelOption
+            },
+            {
+                value: p1Blunder.length,
+                label: labelOption
+            }
+        ];
+
+        let dataP2 = [
+            {
+                value: p2Brilliant.length + p2Best.length,
+                label: labelOption
+            },
+            {
+                value: p2Excellent.length,
+                label: labelOption
+            },
+            {
+                value: p2Good.length,
+                label: labelOption
+            },
+            {
+                value: p2Inaccuracy.length,
+                label: labelOption
+            },
+            {
+                value: p2Mistake.length,
+                label: labelOption
+            },
+            {
+                value: p2Blunder.length,
+                label: labelOption
+            }
+        ];
+
+        let option = {
+            legend: {},
+            tooltip: {},
+            color: ['#444444', 'white', 'green', 'yellow', 'orange', 'red'],
+            xAxis: {
+                type: 'category',
+                data: [
+                    'Brilliant / Best',
+                    'Excellent',
+                    'Good',
+                    'Inaccuracy',
+                    'Mistake',
+                    'Blunder'
+                ]
+            },
+            yAxis: { type: 'value', min: 0},
+            series: [
+                { type: 'bar', data: dataP1, name: names[0] },
+                { type: 'bar', data: dataP2, name: names[1] }
+            ]
+        };
+
+        grade_bar_chart.chart.setOption(option);
+    }
+
+</script>
